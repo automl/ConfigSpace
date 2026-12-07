@@ -81,7 +81,7 @@ mkdocs serve
 Pull requests are expected to pass all checks **before they are reviewed**. The CI runs:
 
 * the pre-commit hooks (`pre-commit run --all-files`),
-* the test suite on Python 3.9 to 3.14, on Linux, macOS and Windows,
+* the test suite on Linux, macOS and Windows,
 * the strict docs build (`mkdocs build --clean --strict`).
 
 When opening a pull request, please:
