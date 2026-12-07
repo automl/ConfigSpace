@@ -30,7 +30,7 @@ def test_arange_chunked_uneven():
     ]
     result = list(arange_chunked(0, 10, chunk_size=3))
     assert len(result) == len(expected)
-    for row_exp, row_result in zip(result, expected):
+    for row_exp, row_result in zip(result, expected, strict=False):
         assert np.all(row_exp == row_result)
 
 
@@ -42,7 +42,7 @@ def test_arange_chunked_even():
     ]
     result = list(arange_chunked(0, 9, chunk_size=3))
     assert len(result) == len(expected)
-    for row_exp, row_result in zip(result, expected):
+    for row_exp, row_result in zip(result, expected, strict=False):
         assert np.all(row_exp == row_result)
 
 

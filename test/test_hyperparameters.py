@@ -29,10 +29,10 @@ from __future__ import annotations
 
 import copy
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Hashable
+from typing import Any
 
 import numpy as np
 import pytest
@@ -377,6 +377,7 @@ def test_uniformfloat_pdf():
         array_results_log,
         expected_results,
         expected_log_results,
+        strict=False,
     ):
         assert res == pytest.approx(exp_res)
         assert log_res == pytest.approx(exp_log_res, abs=1e-5)
@@ -444,6 +445,7 @@ def test_uniformfloat__pdf():
         array_results_log,
         expected_results,
         expected_log_results,
+        strict=False,
     ):
         assert res == pytest.approx(exp_res, abs=1e-5)
         assert log_res == pytest.approx(exp_log_res, abs=1e-5)
@@ -1087,6 +1089,7 @@ def test_betafloat_pdf():
         array_results,
         array_results_log,
         expected_results,
+        strict=False,
     ):
         assert res == pytest.approx(exp_res)
         assert log_res == pytest.approx(exp_res)
@@ -1152,6 +1155,7 @@ def test_betafloat__pdf():
         array_results,
         array_results_log,
         expected_results,
+        strict=False,
     ):
         assert res == pytest.approx(exp_res)
         assert log_res == pytest.approx(exp_res)
@@ -1311,6 +1315,7 @@ def test_uniformint_pdf():
         array_results,
         expected_results,
         expected_results_log,
+        strict=False,
     ):
         assert res == pytest.approx(exp_res, abs=1e-5)
         assert log_res == pytest.approx(exp_res, abs=1e-5)
@@ -1369,6 +1374,7 @@ def test_uniformint__pdf():
         array_results_log,
         expected_results,
         expected_results_log,
+        strict=False,
     ):
         assert res == pytest.approx(exp_res, abs=1e-5)
         assert log_res == pytest.approx(exp_log_res, abs=1e-5)
@@ -2003,6 +2009,7 @@ def test_betaint_pdf():
         array_results_log,
         expected_results,
         expected_results_log,
+        strict=False,
     ):
         assert res == pytest.approx(exp_res, abs=1e-3)
         assert log_res == pytest.approx(exp_log_res, abs=1e-3)
@@ -2403,13 +2410,13 @@ def test_categorical__pdf():
     array_results = c1.pdf_vector(array_1)
     expected_results = np.array([0.2, 0.4, 0.4])
     assert array_results.shape == expected_results.shape
-    for res, exp_res in zip(array_results, expected_results):
+    for res, exp_res in zip(array_results, expected_results, strict=False):
         assert res == exp_res
 
     nan_results = c1.pdf_vector(nan)
     expected_results = np.array([0.4, 0])
     assert nan_results.shape == expected_results.shape
-    for res, exp_res in zip(nan_results, expected_results):
+    for res, exp_res in zip(nan_results, expected_results, strict=False):
         assert res == exp_res
 
 
@@ -2845,7 +2852,7 @@ def test_ordinal_pdf():
     array_results = c1.pdf_values(array_1)
     expected_results = np.array([0.25, 0.25])
     assert array_results.shape == expected_results.shape
-    for res, exp_res in zip(array_results, expected_results):
+    for res, exp_res in zip(array_results, expected_results, strict=False):
         assert res == exp_res
 
     with pytest.raises(KeyError):
