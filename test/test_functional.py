@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
-from pytest_cases import parametrize
+import pytest
 
 from ConfigSpace.functional import (
     arange_chunked,
@@ -46,7 +46,7 @@ def test_arange_chunked_even():
         assert np.all(row_exp == row_result)
 
 
-@parametrize(
+@pytest.mark.parametrize(
     "x, bounds, expected",
     [
         (
@@ -80,7 +80,7 @@ def test_normalize(
     np.testing.assert_array_equal(normed_arr, expected)
 
 
-@parametrize(
+@pytest.mark.parametrize(
     "x, to, expected",
     [
         (
@@ -114,7 +114,7 @@ def test_scale(
     np.testing.assert_array_equal(scaled, expected)
 
 
-@parametrize(
+@pytest.mark.parametrize(
     "x, frm, to, expected",
     [
         (
@@ -195,7 +195,7 @@ def test_rescale(
 """
 
 
-@parametrize(
+@pytest.mark.parametrize(
     "x, bounds, bins, expected",
     [
         (
