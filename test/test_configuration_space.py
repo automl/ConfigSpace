@@ -99,12 +99,15 @@ def test_remove():
         default_value="dry",
     )
     cs.add(hp, hp2, hp3)
-    cs.remove(hp)
-    assert len(cs) == 2
+    new_cs = cs.remove(hp)
+    assert len(new_cs) == 2
+    # The original space is left unchanged
+    assert len(cs) == 3
+    cs = new_cs
 
     # Test multi removal
     cs.add(hp)
-    cs.remove(hp, hp2)
+    cs = cs.remove(hp, hp2)
     assert len(cs) == 1
 
     # Test faulty input
@@ -124,7 +127,7 @@ def test_remove():
     # Make hp2 a conditional parameter, the condition should also be removed when hp is removed
     cond = EqualsCondition(hp, hp2, 1)
     cs.add(cond)
-    cs.remove(hp)
+    cs = cs.remove(hp)
     assert len(cs) == 2
     assert len(cs.conditional_hyperparameters) == 0
     assert len(cs.conditions) == 0
@@ -132,7 +135,7 @@ def test_remove():
     # Set up forbidden relation, the relation should also be removed
     forb = ForbiddenEqualsClause(hp3, "snowy")
     cs.add(forb)
-    cs.remove(hp3)
+    cs = cs.remove(hp3)
     assert len(cs) == 1
     assert cs.forbidden_clauses == []
 
@@ -171,7 +174,7 @@ def test_remove():
     assert len(cs.conditions) == 1
 
     # Remove one hyperparameter that was part of the condition: only one part of the condition should be removed, not the entire condition
-    cs.remove(hp3)
+    cs = cs.remove(hp3)
     assert hp3.name not in cs and len(cs) == 5  # Hp3 removed, five HPs remain
     assert len(cs.conditional_hyperparameters) == 1
     assert len(cs.conditions) == 1
@@ -210,7 +213,7 @@ def test_remove():
     cs.add(forb_conj2, forb4, forb5)
 
     # Remove hp3, test if structure afterwards is still correct
-    cs.remove(hp3)
+    cs = cs.remove(hp3)
     assert hp3.name not in cs and len(cs) == 5  # hp3 removed, five remain
     assert len(cs.forbidden_clauses) == 2
     assert isinstance(
@@ -233,22 +236,44 @@ def test_remove():
     assert str(cs.forbidden_clauses[1]) == "Forbidden: input4 == 1"
 
 
-def test_remove_leaves_space_unchanged_on_failure():
+def test_remove_raises_for_invalid_space():
     cs = ConfigurationSpace()
     a = CategoricalHyperparameter("a", ["x", "y"], default_value="x")
     b = CategoricalHyperparameter("b", [1, 2], default_value=1)
-    forbidden = ForbiddenAndConjunction(
-        ForbiddenEqualsClause(a, "x"),
-        ForbiddenEqualsClause(b, 2),
+    cs.add(
+        a,
+        b,
+        ForbiddenAndConjunction(
+            ForbiddenEqualsClause(a, "x"),
+            ForbiddenEqualsClause(b, 2),
+        ),
     )
-    cs.add(a, b, forbidden)
 
     # Removing b leaves the forbidden `a == 'x'`, which forbids the default
     with pytest.raises(ForbiddenValueError):
         cs.remove(b)
 
-    assert list(cs) == ["a", "b"]
-    assert cs.forbidden_clauses == [forbidden]
+
+def test_remove_and_replace_leave_original_space_unchanged():
+    cs = ConfigurationSpace(seed=1)
+    a = CategoricalHyperparameter("a", ["x", "y"])
+    b = UniformIntegerHyperparameter("b", 0, 10)
+    c = UniformIntegerHyperparameter("c", 0, 10)
+    cs.add(a, b, c, EqualsCondition(c, a, "y"), ForbiddenEqualsClause(c, 3))
+    config = Configuration(cs, values={"a": "y", "b": 1, "c": 2})
+
+    removed = cs.remove(b)
+    replaced = cs.replace_hyperparameters(CategoricalHyperparameter("a", ["y", "x"]))
+
+    # Removing b changes the index of c, which must not leak into the clauses of cs
+    assert removed.index_of["c"] != cs.index_of["c"]
+    assert cs.conditions[0].child_vector_id == cs.index_of["c"]
+    assert cs.forbidden_clauses[0].vector_id == cs.index_of["c"]
+    assert list(cs) == ["a", "b", "c"]
+    assert cs["a"] is a
+    assert replaced["a"] is not a
+    config.check_valid_configuration()
+    assert dict(config) == {"a": "y", "b": 1, "c": 2}
 
 
 def test_replace_hyperparameters():
@@ -258,7 +283,7 @@ def test_replace_hyperparameters():
     cs.add(a, b)
 
     new_a = Float("a", (0.0, 0.3))
-    cs.replace_hyperparameters(new_a)
+    cs = cs.replace_hyperparameters(new_a)
 
     assert cs["a"] is new_a
     assert cs["b"] is b
@@ -271,7 +296,7 @@ def test_replace_hyperparameters():
 
     # The type of a hyperparameter can change as well
     categorical_a = CategoricalHyperparameter("a", [0.1, 0.2])
-    cs.replace_hyperparameters(categorical_a)
+    cs = cs.replace_hyperparameters(categorical_a)
 
     assert cs["a"] is categorical_a
     for config in cs.sample_configuration(10):
@@ -293,7 +318,7 @@ def test_replace_hyperparameters_recreates_conditions_and_forbiddens():
     # Reordering the choices changes their vector encoding
     new_a = CategoricalHyperparameter("a", ["z", "y", "x"], default_value="y")
     new_c = UniformIntegerHyperparameter("c", 0, 20, default_value=5)
-    cs.replace_hyperparameters(new_a, new_c)
+    cs = cs.replace_hyperparameters(new_a, new_c)
 
     condition = cs.conditions[0]
     assert condition.parent is new_a
@@ -320,11 +345,10 @@ def test_replace_hyperparameters_keeps_nested_conjunctions():
             EqualsCondition(child, c, 1),
         ),
     )
-    before = str(cs.conditions[0])
 
-    cs.replace_hyperparameters(UniformIntegerHyperparameter("child", 0, 20))
+    new_cs = cs.replace_hyperparameters(UniformIntegerHyperparameter("child", 0, 20))
 
-    assert str(cs.conditions[0]) == before
+    assert str(new_cs.conditions[0]) == str(cs.conditions[0])
 
 
 @pytest.mark.parametrize(
@@ -338,20 +362,14 @@ def test_replace_hyperparameters_keeps_nested_conjunctions():
         CategoricalHyperparameter("a", ["x", "y", "z"], default_value="x"),
     ],
 )
-def test_replace_hyperparameters_leaves_space_unchanged_on_failure(new_a):
+def test_replace_hyperparameters_raises_for_invalid_space(new_a):
     cs = ConfigurationSpace()
     a = CategoricalHyperparameter("a", ["x", "y", "z"], default_value="y")
     b = UniformIntegerHyperparameter("b", 0, 10)
-    condition = EqualsCondition(b, a, "z")
-    forbidden = ForbiddenEqualsClause(a, "x")
-    cs.add(a, b, condition, forbidden)
+    cs.add(a, b, EqualsCondition(b, a, "z"), ForbiddenEqualsClause(a, "x"))
 
     with pytest.raises(ValueError):
         cs.replace_hyperparameters(new_a)
-
-    assert cs["a"] is a
-    assert cs.conditions == [condition]
-    assert cs.forbidden_clauses == [forbidden]
 
 
 def test_replace_hyperparameters_errors():
