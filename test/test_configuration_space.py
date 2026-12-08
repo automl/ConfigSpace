@@ -44,6 +44,7 @@ from ConfigSpace import (
     EqualsCondition,
     ForbiddenAndConjunction,
     ForbiddenEqualsClause,
+    ForbiddenGreaterThanClause,
     GreaterThanCondition,
     InCondition,
     NotEqualsCondition,
@@ -72,7 +73,10 @@ from ConfigSpace.hyperparameters import (
     OrdinalHyperparameter,
     UniformFloatHyperparameter,
 )
-from ConfigSpace.util import deactivate_inactive_hyperparameters
+from ConfigSpace.util import (
+    deactivate_inactive_hyperparameters,
+    get_one_exchange_neighbourhood,
+)
 
 
 def byteify(input):
@@ -227,6 +231,135 @@ def test_remove():
         == "(Forbidden: input1 == 1 && Forbidden: input2 == 1)"
     )
     assert str(cs.forbidden_clauses[1]) == "Forbidden: input4 == 1"
+
+
+def test_remove_leaves_space_unchanged_on_failure():
+    cs = ConfigurationSpace()
+    a = CategoricalHyperparameter("a", ["x", "y"], default_value="x")
+    b = CategoricalHyperparameter("b", [1, 2], default_value=1)
+    forbidden = ForbiddenAndConjunction(
+        ForbiddenEqualsClause(a, "x"),
+        ForbiddenEqualsClause(b, 2),
+    )
+    cs.add(a, b, forbidden)
+
+    # Removing b leaves the forbidden `a == 'x'`, which forbids the default
+    with pytest.raises(ForbiddenValueError):
+        cs.remove(b)
+
+    assert list(cs) == ["a", "b"]
+    assert cs.forbidden_clauses == [forbidden]
+
+
+def test_replace_hyperparameters():
+    cs = ConfigurationSpace(seed=1)
+    a = Float("a", (0.0, 1.0))
+    b = Integer("b", (0, 10))
+    cs.add(a, b)
+
+    new_a = Float("a", (0.0, 0.3))
+    cs.replace_hyperparameters(new_a)
+
+    assert cs["a"] is new_a
+    assert cs["b"] is b
+    assert len(cs) == 2
+    for config in cs.sample_configuration(100):
+        assert 0.0 <= config["a"] <= 0.3
+    default = cs.get_default_configuration()
+    for neighbour in get_one_exchange_neighbourhood(default, seed=1):
+        assert 0.0 <= neighbour["a"] <= 0.3
+
+    # The type of a hyperparameter can change as well
+    categorical_a = CategoricalHyperparameter("a", [0.1, 0.2])
+    cs.replace_hyperparameters(categorical_a)
+
+    assert cs["a"] is categorical_a
+    for config in cs.sample_configuration(10):
+        assert config["a"] in (0.1, 0.2)
+
+
+def test_replace_hyperparameters_recreates_conditions_and_forbiddens():
+    cs = ConfigurationSpace(seed=1)
+    a = CategoricalHyperparameter("a", ["x", "y", "z"], default_value="y")
+    b = UniformIntegerHyperparameter("b", 0, 10)
+    c = UniformIntegerHyperparameter("c", 0, 10, default_value=5)
+    cs.add(a, b, c)
+    cs.add(
+        EqualsCondition(b, a, "z"),
+        ForbiddenEqualsClause(a, "x"),
+        ForbiddenGreaterThanClause(c, 8),
+    )
+
+    # Reordering the choices changes their vector encoding
+    new_a = CategoricalHyperparameter("a", ["z", "y", "x"], default_value="y")
+    new_c = UniformIntegerHyperparameter("c", 0, 20, default_value=5)
+    cs.replace_hyperparameters(new_a, new_c)
+
+    condition = cs.conditions[0]
+    assert condition.parent is new_a
+    assert condition.vector_value == new_a.to_vector("z")
+    forbidden_a, forbidden_c = cs.forbidden_clauses
+    assert forbidden_a.hyperparameter is new_a
+    assert forbidden_a.vector_value == new_a.to_vector("x")
+    assert isinstance(forbidden_c, ForbiddenGreaterThanClause)
+    assert forbidden_c.hyperparameter is new_c
+    for config in cs.sample_configuration(200):
+        assert config["a"] != "x"
+        assert config["c"] <= 8
+        assert ("b" in config) == (config["a"] == "z")
+
+
+def test_replace_hyperparameters_keeps_nested_conjunctions():
+    cs = ConfigurationSpace()
+    a, b, c = (CategoricalHyperparameter(name, [0, 1]) for name in "abc")
+    child = UniformIntegerHyperparameter("child", 0, 10)
+    cs.add(a, b, c, child)
+    cs.add(
+        AndConjunction(
+            OrConjunction(EqualsCondition(child, a, 1), EqualsCondition(child, b, 1)),
+            EqualsCondition(child, c, 1),
+        ),
+    )
+    before = str(cs.conditions[0])
+
+    cs.replace_hyperparameters(UniformIntegerHyperparameter("child", 0, 20))
+
+    assert str(cs.conditions[0]) == before
+
+
+@pytest.mark.parametrize(
+    "new_a",
+    [
+        # The condition refers to "z"
+        CategoricalHyperparameter("a", ["x", "y"], default_value="y"),
+        # The forbidden clause refers to "x"
+        CategoricalHyperparameter("a", ["y", "z"], default_value="y"),
+        # The default is forbidden
+        CategoricalHyperparameter("a", ["x", "y", "z"], default_value="x"),
+    ],
+)
+def test_replace_hyperparameters_leaves_space_unchanged_on_failure(new_a):
+    cs = ConfigurationSpace()
+    a = CategoricalHyperparameter("a", ["x", "y", "z"], default_value="y")
+    b = UniformIntegerHyperparameter("b", 0, 10)
+    condition = EqualsCondition(b, a, "z")
+    forbidden = ForbiddenEqualsClause(a, "x")
+    cs.add(a, b, condition, forbidden)
+
+    with pytest.raises(ValueError):
+        cs.replace_hyperparameters(new_a)
+
+    assert cs["a"] is a
+    assert cs.conditions == [condition]
+    assert cs.forbidden_clauses == [forbidden]
+
+
+def test_replace_hyperparameters_errors():
+    cs = ConfigurationSpace({"a": (0, 10)})
+    with pytest.raises(HyperparameterNotFoundError):
+        cs.replace_hyperparameters(Integer("b", (0, 10)))
+    with pytest.raises(TypeError):
+        cs.replace_hyperparameters(object())  # type: ignore
 
 
 def test_add_non_hyperparameter():
