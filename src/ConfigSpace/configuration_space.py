@@ -41,6 +41,7 @@ import numpy as np
 import ConfigSpace.util
 from ConfigSpace._condition_tree import DAG
 from ConfigSpace.conditions import (
+    BinaryOpCondition,
     Condition,
     ConditionLike,
     Conjunction,
@@ -864,15 +865,17 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
                 new_conditions.append(substituted_conjunction)
 
             elif isinstance(condition, Condition):
-                new_conditions.append(
-                    condition.__class__(
-                        **{
-                            **condition.to_dict(),
-                            "parent": new_configspace[condition.parent.name],
-                            "child": new_configspace[condition.child.name],
-                        },
-                    ),
-                )
+                parent = new_configspace[condition.parent.name]
+                kwargs = {
+                    **condition.to_dict(),
+                    "parent": parent,
+                    "child": new_configspace[condition.child.name],
+                }
+                # The value was checked against an unchanged parent, or the check
+                # was turned off, when the condition was created
+                if isinstance(condition, BinaryOpCondition):
+                    kwargs["check_condition_legality"] = parent != condition.parent
+                new_conditions.append(condition.__class__(**kwargs))
             else:
                 raise TypeError(
                     f"Did not expect the supplied condition type {type(condition)}.",

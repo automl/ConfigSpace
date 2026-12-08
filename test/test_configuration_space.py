@@ -372,6 +372,20 @@ def test_replace_hyperparameters_raises_for_invalid_space(new_a):
         cs.replace_hyperparameters(new_a)
 
 
+def test_remove_and_replace_keep_conditions_without_legality_check():
+    cs = ConfigurationSpace()
+    a, b, c = Float("a", (0, 1)), Float("b", (0, 1)), Float("c", (0, 1))
+    cs.add(a, b, c, GreaterThanCondition(b, a, -1, check_condition_legality=False))
+
+    # The parent "a" is unchanged, so the condition is kept as it is
+    assert cs.remove(c).conditions == cs.conditions
+    assert cs.replace_hyperparameters(Float("c", (0, 2))).conditions == cs.conditions
+
+    # The parent "a" is replaced, so the condition is checked again
+    with pytest.raises(ValueError):
+        cs.replace_hyperparameters(Float("a", (0, 2)))
+
+
 def test_replace_hyperparameters_errors():
     cs = ConfigurationSpace({"a": (0, 10)})
     with pytest.raises(HyperparameterNotFoundError):
