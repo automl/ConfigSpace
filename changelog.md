@@ -1,6 +1,7 @@
 # Version 1.3
 
 * FEAT #411: Allow `Hyperparameter` to be removed from `ConfigurationSpace`.
+* MAINT #445: Added support for Python 3.15, dropped support for Python 3.9 and 3.10. Removed the `pytest_cases` test dependency.
 
 # Version 1.2.2
 

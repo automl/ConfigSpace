@@ -180,6 +180,7 @@ def test_remove():
     for actual_condition, expected_condition in zip(
         cs.conditions[0].components,
         [conj1, cond4, cond5],
+        strict=False,
     ):
         assert actual_condition == expected_condition
 
@@ -218,6 +219,7 @@ def test_remove():
     for actual_clause, expected_clause in zip(
         cs.forbidden_clauses[0].components,
         [forb1, forb2],
+        strict=False,
     ):
         assert actual_clause == expected_clause
 
@@ -528,21 +530,21 @@ def test_get_hyperparameters_topological_sort():
     cs.add(cond4)
     hps = list(cs.values())
     # AND is moved to the front because of alphabetical sorting
-    for hp, idx in zip(hyperparameters, [1, 2, 3, 4, 6, 0, 5]):
+    for hp, idx in zip(hyperparameters, [1, 2, 3, 4, 6, 0, 5], strict=False):
         assert hps.index(hp) == idx
         assert cs.index_of[hp.name] == idx
         assert cs.at[idx] == hp.name
 
     cs.add(cond5)
     hps = list(cs.values())
-    for hp, idx in zip(hyperparameters, [1, 2, 3, 6, 5, 0, 4]):
+    for hp, idx in zip(hyperparameters, [1, 2, 3, 6, 5, 0, 4], strict=False):
         assert hps.index(hp) == idx
         assert cs.index_of[hp.name] == idx
         assert cs.at[idx] == hp.name
 
     cs.add(conj3)
     hps = list(cs.values())
-    for hp, idx in zip(hyperparameters, [0, 1, 2, 5, 4, 6, 3]):
+    for hp, idx in zip(hyperparameters, [0, 1, 2, 5, 4, 6, 3], strict=False):
         assert hps.index(hp) == idx
         assert cs.index_of[hp.name] == idx
         assert cs.at[idx] == hp.name
@@ -1044,7 +1046,7 @@ def test_configuration_space_acts_as_mapping():
     # Test dict methods
     assert list(cs.keys()) == names
     assert list(cs.values()) == hyperparameters
-    assert list(cs.items()) == list(zip(names, hyperparameters))
+    assert list(cs.items()) == list(zip(names, hyperparameters, strict=False))
     assert len(cs) == 5
 
     # Test __iter__
@@ -1054,7 +1056,7 @@ def test_configuration_space_acts_as_mapping():
     d = {**cs}
     assert list(d.keys()) == names
     assert list(d.values()) == hyperparameters
-    assert list(d.items()) == list(zip(names, hyperparameters))
+    assert list(d.items()) == list(zip(names, hyperparameters, strict=False))
     assert len(d) == 5
 
 
@@ -1417,7 +1419,7 @@ def test_configuration_acts_as_mapping(simple_cs: ConfigurationSpace):
     """
     names = ["parent", "child", "friend"]
     values = [1, 2, 3]
-    values_dict = dict(zip(names, values))
+    values_dict = dict(zip(names, values, strict=False))
 
     config = Configuration(simple_cs, values=values_dict)
 
