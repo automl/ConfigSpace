@@ -416,6 +416,47 @@ class UnitScaler(Transformer[DType]):
         return self.legal_value_single(value)
 
 
+def weights_to_probabilities(
+    weights: Sequence[float] | None,
+    size: int,
+) -> tuple[tuple[float, ...] | None, Array[f64]]:
+    """Validate the weights of a categorical/ordinal and turn them into probabilities.
+
+    Args:
+        weights: The weights given by the user, or `None` for uniform.
+        size: The number of choices/values the weights should match.
+
+    Returns:
+        The weights as a tuple (or `None`) and the normalized probabilities.
+    """
+    if isinstance(weights, set):
+        raise TypeError(
+            "Using a set of weights is prohibited as it can result in "
+            "non-deterministic behavior. Please use a list or a tuple.",
+        )
+
+    if weights is None:
+        return None, np.full(size, fill_value=1 / size, dtype=f64)
+
+    if not isinstance(weights, Sequence):
+        raise TypeError(
+            f"The weights have to be a list, tuple or None. Got {weights!r}.",
+        )
+    if len(weights) != size:
+        raise ValueError(
+            "The list of weights and the list of values are required to be"
+            f" of same length. Gave {len(weights)} weights and {size} values.",
+        )
+    if any(weight < 0 for weight in weights):
+        raise ValueError(f"Negative weights are not allowed. Got {weights}.")
+    if all(weight == 0 for weight in weights):
+        raise ValueError(
+            "All weights are zero, at least one weight has to be strictly positive.",
+        )
+    _weights: Array[f64] = np.asarray(weights, dtype=f64)
+    return tuple(weights), _weights / np.sum(_weights)
+
+
 def ordinal_neighborhood(
     vector: f64,
     n: int,

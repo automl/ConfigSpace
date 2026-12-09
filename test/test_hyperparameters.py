@@ -2680,7 +2680,7 @@ def test_categorical_with_all_zero_weights():
 def test_categorical_with_wrong_length_weights():
     with pytest.raises(
         ValueError,
-        match="The list of weights and the list of choices are required to be of same length.",
+        match="The list of weights and the list of values are required to be of same length.",
     ):
         CategoricalHyperparameter(
             name="param",
@@ -2691,7 +2691,7 @@ def test_categorical_with_wrong_length_weights():
 
     with pytest.raises(
         ValueError,
-        match="The list of weights and the list of choices are required to be of same length.",
+        match="The list of weights and the list of values are required to be of same length.",
     ):
         CategoricalHyperparameter(
             name="param",

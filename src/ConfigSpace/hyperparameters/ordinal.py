@@ -16,6 +16,7 @@ from ConfigSpace.hyperparameters.distributions import (
 from ConfigSpace.hyperparameters.hp_components import (
     TransformerSeq,
     ordinal_neighborhood,
+    weights_to_probabilities,
 )
 from ConfigSpace.hyperparameters.hyperparameter import Hyperparameter
 from ConfigSpace.types import Array, Mask, NotSet, _NotSet, f64, i64
@@ -95,13 +96,6 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
                 f"Got {sequence} which does not fulfill this requirement.",
             )
 
-        if isinstance(weights, set):
-            raise TypeError(
-                "Using a set of weights is prohibited as it can result in "
-                "non-deterministic behavior. Please use a list or a tuple.",
-            )
-
-        # NOTE: Most of this is a direct copy from CategoricalHyperparameter. It would be better to factor this out to avoid duplicate code / tech debt.
         size = len(sequence)
         if default_value is NotSet:
             default_value = sequence[0]
@@ -111,35 +105,10 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
                 f"Got {default_value!r} which is not in {sequence}.",
             )
 
-        if isinstance(weights, Sequence):
-            if len(weights) != size:
-                raise ValueError(
-                    "The list of weights and the sequence are required to be"
-                    f" of same length. Gave {len(weights)} weights and"
-                    f" {size} sequence.",
-                )
-            if any(weight < 0 for weight in weights):
-                raise ValueError(
-                    f"Negative weights are not allowed. Got {weights}.",
-                )
-            if all(weight == 0 for weight in weights):
-                raise ValueError(
-                    "All weights are zero, at least one weight has to be strictly"
-                    " positive.",
-                )
-            tupled_weights = tuple(weights)
-        elif weights is not None:
-            raise TypeError(
-                f"The weights have to be a list, tuple or None. Got {weights!r}.",
-            )
-        else:
-            tupled_weights = None
-
-        if weights is None:
-            probabilities: Array[f64] = np.full(size, fill_value=1 / size, dtype=f64)
-        else:
-            _weights: Array[f64] = np.asarray(weights, dtype=f64)
-            probabilities = _weights / np.sum(_weights)
+        tupled_weights, probabilities = weights_to_probabilities(
+            weights,
+            size,
+        )
 
         # We only need to pass probabilties if they are non-uniform...
         vector_dist: Distribution
