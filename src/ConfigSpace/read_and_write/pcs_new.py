@@ -193,6 +193,11 @@ def build_categorical(param: CategoricalHyperparameter) -> str:
 
 
 def build_ordinal(param: OrdinalHyperparameter) -> str:
+    if param.weights is not None:
+        raise ValueError(
+            "The pcs format does not support ordinal hyperparameters with "
+            f"assigned weights (for hyperparameter {param.name})",
+        )
     ordinal_template = "%s ordinal {%s} [%s]"
     return ordinal_template % (
         param.name,
