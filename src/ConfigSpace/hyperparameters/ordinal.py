@@ -219,19 +219,8 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
         ):
             return False
 
-        # Longer check
-        for this_choice, this_prob in zip(
-            self.sequence,
-            self.probabilities,
-        ):
-            if this_choice not in other.sequence:
-                return False
-
-            index_of_choice_in_other = other.sequence.index(this_choice)
-            other_prob = other.probabilities[index_of_choice_in_other]
-            if this_prob != other_prob:
-                return False
-        return True
+        # Sequences are identical, so probabilities line up index by index
+        return bool(np.array_equal(self.probabilities, other.probabilities))
 
     def to_uniform(self) -> OrdinalHyperparameter:
         """Converts this hyperparameter to have uniform weights."""
