@@ -534,10 +534,14 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
 
             return _item.name
 
+        def _rename(_item: Hyperparameter) -> None:
+            # Only renames fresh copies, so it skips the warning of `__setattr__`
+            object.__setattr__(_item, "name", _new_name(_item))
+
         new_parameters = []
         for hp in configuration_space.values():
             new_hp = copy.copy(hp)
-            new_hp.name = _new_name(hp)
+            _rename(new_hp)
             new_parameters.append(new_hp)
 
         conditions_to_add = []
@@ -550,8 +554,8 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
             )
             for cond_dlc in cond_dlcs:
                 # Rename children
-                cond_dlc.child.name = _new_name(cond_dlc.child)
-                cond_dlc.parent.name = _new_name(cond_dlc.parent)
+                _rename(cond_dlc.child)
+                _rename(cond_dlc.parent)
 
             conditions_to_add.append(new_condition)
 
@@ -565,10 +569,10 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
             )
             for forb_dlc in forb_dlcs:
                 if isinstance(forb_dlc, ForbiddenRelation):
-                    forb_dlc.left.name = _new_name(forb_dlc.left)
-                    forb_dlc.right.name = _new_name(forb_dlc.right)
+                    _rename(forb_dlc.left)
+                    _rename(forb_dlc.right)
                 else:
-                    forb_dlc.hyperparameter.name = _new_name(forb_dlc.hyperparameter)
+                    _rename(forb_dlc.hyperparameter)
             forbiddens_to_add.append(new_forbidden)
 
         self.add(new_parameters, conditions_to_add, forbiddens_to_add)

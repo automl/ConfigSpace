@@ -137,6 +137,21 @@ class Hyperparameter(ABC, Generic[ValueT, DType]):
 
         self._normalized_default_value = self.to_vector(self.default_value)
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        # Each attribute is set once while creating the hyperparameter, so setting
+        # it again means changing the hyperparameter after it was created
+        if not name.startswith("_") and name != "meta" and name in self.__dict__:
+            warnings.warn(
+                f"Setting '{name}' of hyperparameter '{self.__dict__['name']}' after "
+                "it was created does not update the hyperparameter consistently. "
+                "Create a new hyperparameter instead and use "
+                "`ConfigurationSpace.replace_hyperparameters()` to put it into a "
+                "configuration space.",
+                UserWarning,
+                stacklevel=2,
+            )
+        super().__setattr__(name, value)
+
     @property
     def lower_vectorized(self) -> f64:
         """Lower bound of the hyperparameter in vector space."""

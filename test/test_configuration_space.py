@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import pickle
+import warnings
 from collections import OrderedDict
 from itertools import product
 
@@ -384,6 +385,21 @@ def test_remove_and_replace_keep_conditions_without_legality_check():
     # The parent "a" is replaced, so the condition is checked again
     with pytest.raises(ValueError):
         cs.replace_hyperparameters(Float("a", (0, 2)))
+
+
+def test_setting_hyperparameter_attributes_warns():
+    cs = ConfigurationSpace({"a": (0.0, 1.0), "b": ["x", "y"]})
+    with pytest.warns(UserWarning, match="replace_hyperparameters"):
+        cs["a"].upper = 0.3
+    with pytest.warns(UserWarning, match="replace_hyperparameters"):
+        cs["b"].default_value = "y"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        # meta is not used by ConfigSpace, so it can be changed
+        cs["a"].meta = {"note": "x"}
+        # Renames copies of the hyperparameters
+        ConfigurationSpace().add_configuration_space("sub", cs)
 
 
 def test_replace_hyperparameters_errors():
