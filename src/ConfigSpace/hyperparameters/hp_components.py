@@ -447,14 +447,23 @@ def weights_to_probabilities(
             "The list of weights and the list of values are required to be"
             f" of same length. Gave {len(weights)} weights and {size} values.",
         )
-    if any(weight < 0 for weight in weights):
+    try:
+        _weights: Array[f64] = np.asarray(weights, dtype=f64)
+    except OverflowError as e:  # e.g. a Python int too large for a float
+        raise ValueError(f"Weights must be finite. Got {weights}.") from e
+    if not np.all(np.isfinite(_weights)):
+        raise ValueError(f"Weights must be finite. Got {weights}.")
+    if np.any(_weights < 0):
         raise ValueError(f"Negative weights are not allowed. Got {weights}.")
-    if all(weight == 0 for weight in weights):
+    if np.all(_weights == 0):
         raise ValueError(
             "All weights are zero, at least one weight has to be strictly positive.",
         )
-    _weights: Array[f64] = np.asarray(weights, dtype=f64)
-    return tuple(weights), _weights / np.sum(_weights)
+    with np.errstate(over="ignore"):
+        total = np.sum(_weights)
+    if not np.isfinite(total):
+        raise ValueError(f"The sum of the weights overflows. Got {weights}.")
+    return tuple(weights), _weights / total
 
 
 def ordinal_neighborhood(

@@ -2701,6 +2701,22 @@ def test_categorical_with_wrong_length_weights():
         )
 
 
+@pytest.mark.parametrize(
+    ("weights", "match"),
+    [
+        ([1, np.inf, 1], "Weights must be finite."),
+        ([1, np.nan, 1], "Weights must be finite."),
+        ([1, 10**400, 1], "Weights must be finite."),
+        ([1e308, 1e308, 1], "The sum of the weights overflows."),
+    ],
+)
+def test_non_finite_weights(weights, match):
+    with pytest.raises(ValueError, match=match):
+        CategoricalHyperparameter("param", ["A", "B", "C"], weights=weights)
+    with pytest.raises(ValueError, match=match):
+        OrdinalHyperparameter("param", ["A", "B", "C"], weights=weights)
+
+
 def test_categorical_with_negative_weights():
     with pytest.raises(ValueError, match="Negative weights are not allowed."):
         CategoricalHyperparameter(
