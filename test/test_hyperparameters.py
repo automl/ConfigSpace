@@ -2842,6 +2842,27 @@ def test_ordinal_get_neighbors():
     )
 
 
+def test_ordinal_get_neighbors_weighted():
+    f1 = OrdinalHyperparameter(
+        "temp",
+        ["freezing", "cold", "warm", "hot"],
+        weights=[0, 1, 3, 1],
+    )
+    rs = np.random.RandomState(1)
+    # Zero-weight neighbor is never picked when only one is requested
+    for _ in range(20):
+        np.testing.assert_array_equal(f1.neighbors_vectorized(1, n=1, seed=rs), [2])
+    # Requesting both still returns both
+    np.testing.assert_array_equal(f1.neighbors_vectorized(1, n=2, seed=rs), [0, 2])
+    # Around "warm": "cold" and "hot" have equal weight, so ~50/50
+    picks = [f1.neighbors_vectorized(2, n=1, seed=rs)[0] for _ in range(2000)]
+    assert 0.45 < np.mean(np.array(picks) == 1) < 0.55
+
+    f2 = OrdinalHyperparameter("x", [1, 2, 3], weights=[1, 1, 3])
+    picks = [f2.neighbors_vectorized(1, n=1, seed=rs)[0] for _ in range(2000)]
+    assert 0.7 < np.mean(np.array(picks) == 2) < 0.8
+
+
 def test_get_num_neighbors():
     f1 = OrdinalHyperparameter("temp", ["freezing", "cold", "warm", "hot"])
     assert f1.get_num_neighbors("freezing") == 1

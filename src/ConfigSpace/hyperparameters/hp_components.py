@@ -423,6 +423,7 @@ def ordinal_neighborhood(
     size: int,
     std: float | None = None,  # noqa: ARG001
     seed: RandomState | None = None,
+    probabilities: Array[f64] | None = None,
 ) -> Array[f64]:
     """Get the neighborhood of a vectorized ordinal value.
 
@@ -440,6 +441,9 @@ def ordinal_neighborhood(
         size: The size of the sequence.
         std: The standard deviation of the neighborhood.
         seed: The seed for the random number generator.
+        probabilities: The probabilities of each element in the sequence. If
+            given and only one neighbor is requested, the neighbor is sampled
+            according to these probabilities instead of uniformly.
 
     Returns:
         The neighborhood of the vectorized value.
@@ -467,7 +471,13 @@ def ordinal_neighborhood(
         return neighbors
 
     seed = np.random.RandomState() if seed is None else seed
-    return np.array([seed.choice(neighbors)], dtype=f64)
+    p = None
+    if probabilities is not None:
+        neighbor_probs = probabilities[neighbors.astype(np.int64)]
+        total = neighbor_probs.sum()
+        # Both neighbors having zero weight falls back to uniform
+        p = neighbor_probs / total if total > 0 else None
+    return np.array([seed.choice(neighbors, p=p)], dtype=f64)
 
 
 # HACK: Technically `Any` isn't an `np.number` that the Transformer expects

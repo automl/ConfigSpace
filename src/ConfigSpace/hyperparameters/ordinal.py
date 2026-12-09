@@ -188,7 +188,11 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
             vector_dist=vector_dist,
             meta=meta,
             transformer=TransformerSeq(seq=seq_choices),
-            neighborhood=partial(ordinal_neighborhood, size=int(size)),
+            neighborhood=partial(
+                ordinal_neighborhood,
+                size=int(size),
+                probabilities=probabilities if weights is not None else None,
+            ),
             neighborhood_size=self._ordinal_neighborhood_size,
             value_cast=None,
         )
