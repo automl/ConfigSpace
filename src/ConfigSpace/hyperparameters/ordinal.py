@@ -141,7 +141,7 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
             _weights: Array[f64] = np.asarray(weights, dtype=f64)
             probabilities = _weights / np.sum(_weights)
 
-        # We only need to pass probabilties is they are non-uniform...
+        # We only need to pass probabilties if they are non-uniform...
         vector_dist: Distribution
         if weights is not None:
             vector_dist = WeightedIntegerDiscreteDistribution(
