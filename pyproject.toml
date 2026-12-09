@@ -70,7 +70,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["ConfigSpace[test, tooling, docs]"]
-test = ["pytest>=7", "pytest-cov"]
+test = ["pytest>=7", "pytest-cov", "pytest_cases"]
 tooling = ["mypy", "pre-commit", "ruff", "types-pyyaml"]
 docs = [
   "mkdocs",
