@@ -41,6 +41,7 @@ import numpy as np
 import ConfigSpace.util
 from ConfigSpace._condition_tree import DAG
 from ConfigSpace.conditions import (
+    BinaryOpCondition,
     Condition,
     ConditionLike,
     Conjunction,
@@ -57,7 +58,6 @@ from ConfigSpace.exceptions import (
 from ConfigSpace.forbidden import (
     ForbiddenClause,
     ForbiddenConjunction,
-    ForbiddenEqualsClause,
     ForbiddenInClause,
     ForbiddenLike,
     ForbiddenRelation,
@@ -351,23 +351,25 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
         self._len = len(self._dag.nodes)
         self._check_default_configuration()
 
-    def remove(
-        self,
-        *args: Hyperparameter,
-    ) -> None:
-        """Remove a hyperparameter from the configuration space.
+    def remove(self, *args: Hyperparameter) -> ConfigurationSpace:
+        """Return a new configuration space without the given hyperparameters.
 
         If the provided hyperparameter(s) are the only hyperparameter(s) in a condition or forbidden, these are also removed.
         Otherwise, they are replaced with a new conjunction/clause without the specified hyperparameter(s).
 
+        This configuration space and its configurations are left unchanged.
+
         !!! note
 
-        If removing multiple hyperparameters, it is better to remove them all
-        at once with one call to `remove()`, as we rebuilt a cache after each
-        call to `remove()`.
+            If removing multiple hyperparameters, it is better to remove them all
+            at once with one call to `remove()`, as each call builds a new
+            configuration space.
 
         Args:
             args: Hyperparameter(s) to remove
+
+        Returns:
+            The new configuration space
         """
         remove_hps = []
         for arg in args:
@@ -429,18 +431,69 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
             if forbidden is not None:  # If None, the forbidden clause is empty and is not added
                 forbiddens.append(forbidden)
 
-        # Rebuild the DAG
-        self._dag = DAG()
-        with self._dag.update():
-            for hp in hps:
-                self._dag.add(hp)
-            for condition in conditions:
-                self._dag.add_condition(condition)
-            for forbidden in forbiddens:
-                self._dag.add_forbidden(forbidden)
+        return self._new_space(hps, conditions, forbiddens)
 
-        self._len = len(self._dag.nodes)
-        self._check_default_configuration()
+    def replace_hyperparameters(self, *args: Hyperparameter) -> ConfigurationSpace:
+        """Return a new configuration space in which the given hyperparameters
+        replace the hyperparameters of the same name.
+
+        Conditions and forbidden clauses on the replaced hyperparameters are
+        re-created for the new hyperparameters. This fails, for example, if a
+        condition refers to a value the new hyperparameter no longer has.
+
+        The new hyperparameter can be of a different type than the old one. This
+        configuration space and its configurations are left unchanged; use
+        `Configuration(new_space, values=dict(config))` to move a configuration to
+        the new configuration space.
+
+        ```python exec="true" result="python" source="material-block"
+        from ConfigSpace import ConfigurationSpace, Float
+
+        cs = ConfigurationSpace({"lr": (0.0, 1.0)}, seed=1)
+        cs = cs.replace_hyperparameters(Float("lr", (0.0, 0.3)))
+        print(cs.sample_configuration(3))
+        ```
+
+        Args:
+            args: Hyperparameter(s) to replace the hyperparameters of the same name
+
+        Returns:
+            The new configuration space
+        """
+        replacements: dict[str, Hyperparameter] = {}
+        for arg in args:
+            if not isinstance(arg, Hyperparameter):
+                raise TypeError(f"Unknown type {type(arg)}")
+            if arg.name not in self._dag.nodes:
+                raise HyperparameterNotFoundError(
+                    f"Hyperparameter '{arg.name}' does not exist in space.",
+                )
+            replacements[arg.name] = arg
+
+        hps = [replacements.get(name, hp) for name, hp in self.items()]
+        return self._new_space(hps, self.conditions, self.forbidden_clauses)
+
+    def _new_space(
+        self,
+        hyperparameters: Iterable[Hyperparameter],
+        conditions: Iterable[ConditionLike],
+        forbiddens: Iterable[ForbiddenLike],
+    ) -> ConfigurationSpace:
+        """Build a new configuration space with the same name, meta data and random
+        state from the given parts.
+
+        The conditions and forbidden clauses are re-created for the new
+        hyperparameters, which also keeps them separate from the ones of `self`, as
+        a configuration space stores vector indices in them.
+        """
+        new_space = ConfigurationSpace(name=self.name, meta=self.meta)
+        new_space.random = copy.deepcopy(self.random)
+        new_space.add(hyperparameters)
+        new_space.add(
+            self.substitute_hyperparameters_in_conditions(conditions, new_space),
+            self.substitute_hyperparameters_in_forbiddens(forbiddens, new_space),
+        )
+        return new_space
 
     def add_configuration_space(
         self,
@@ -481,10 +534,14 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
 
             return _item.name
 
+        def _rename(_item: Hyperparameter) -> None:
+            # Only renames fresh copies, so it skips the warning of `__setattr__`
+            object.__setattr__(_item, "name", _new_name(_item))
+
         new_parameters = []
         for hp in configuration_space.values():
             new_hp = copy.copy(hp)
-            new_hp.name = _new_name(hp)
+            _rename(new_hp)
             new_parameters.append(new_hp)
 
         conditions_to_add = []
@@ -497,8 +554,8 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
             )
             for cond_dlc in cond_dlcs:
                 # Rename children
-                cond_dlc.child.name = _new_name(cond_dlc.child)
-                cond_dlc.parent.name = _new_name(cond_dlc.parent)
+                _rename(cond_dlc.child)
+                _rename(cond_dlc.parent)
 
             conditions_to_add.append(new_condition)
 
@@ -512,10 +569,10 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
             )
             for forb_dlc in forb_dlcs:
                 if isinstance(forb_dlc, ForbiddenRelation):
-                    forb_dlc.left.name = _new_name(forb_dlc.left)
-                    forb_dlc.right.name = _new_name(forb_dlc.right)
+                    _rename(forb_dlc.left)
+                    _rename(forb_dlc.right)
                 else:
-                    forb_dlc.hyperparameter.name = _new_name(forb_dlc.hyperparameter)
+                    _rename(forb_dlc.hyperparameter)
             forbiddens_to_add.append(new_forbidden)
 
         self.add(new_parameters, conditions_to_add, forbiddens_to_add)
@@ -800,7 +857,8 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
         for condition in conditions:
             if isinstance(condition, Conjunction):
                 conjunction_type = type(condition)
-                children = condition.dlcs
+                # Not `dlcs`, which would flatten nested conjunctions
+                children = condition.components
                 substituted_children = (
                     ConfigurationSpace.substitute_hyperparameters_in_conditions(
                         children,
@@ -811,15 +869,17 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
                 new_conditions.append(substituted_conjunction)
 
             elif isinstance(condition, Condition):
-                new_conditions.append(
-                    condition.__class__(
-                        **{
-                            **condition.to_dict(),
-                            "parent": new_configspace[condition.parent.name],
-                            "child": new_configspace[condition.child.name],
-                        },
-                    ),
-                )
+                parent = new_configspace[condition.parent.name]
+                kwargs = {
+                    **condition.to_dict(),
+                    "parent": parent,
+                    "child": new_configspace[condition.child.name],
+                }
+                # The value was checked against an unchanged parent, or the check
+                # was turned off, when the condition was created
+                if isinstance(condition, BinaryOpCondition):
+                    kwargs["check_condition_legality"] = parent != condition.parent
+                new_conditions.append(condition.__class__(**kwargs))
             else:
                 raise TypeError(
                     f"Did not expect the supplied condition type {type(condition)}.",
@@ -859,29 +919,22 @@ class ConfigurationSpace(Mapping[str, Hyperparameter]):
                 substituted_conjunction = forbidden.__class__(*substituted_children)
                 new_forbiddens.append(substituted_conjunction)
 
+            elif isinstance(forbidden, ForbiddenInClause):
+                new_forbiddens.append(
+                    forbidden.__class__(
+                        hyperparameter=new_configspace[forbidden.hyperparameter.name],
+                        values=forbidden.values,
+                    ),
+                )
             elif isinstance(forbidden, ForbiddenClause):
-                if isinstance(forbidden, ForbiddenInClause):
-                    new_forbiddens.append(
-                        forbidden.__class__(
-                            hyperparameter=new_configspace[
-                                forbidden.hyperparameter.name
-                            ],
-                            values=forbidden.values,
-                        ),
-                    )
-                elif isinstance(forbidden, ForbiddenEqualsClause):
-                    new_forbiddens.append(
-                        forbidden.__class__(
-                            hyperparameter=new_configspace[
-                                forbidden.hyperparameter.name
-                            ],
-                            value=forbidden.value,
-                        ),
-                    )
-                else:
-                    raise TypeError(
-                        f"Forbidden of type '{type(forbidden)}' not recognized.",
-                    )
+                # All other clauses (equals, less than, greater than, ...) are
+                # defined by a single value
+                new_forbiddens.append(
+                    forbidden.__class__(  # type: ignore[call-arg]
+                        hyperparameter=new_configspace[forbidden.hyperparameter.name],
+                        value=forbidden.value,  # type: ignore[attr-defined]
+                    ),
+                )
 
             elif isinstance(forbidden, ForbiddenRelation):
                 new_forbiddens.append(

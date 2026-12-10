@@ -1,6 +1,14 @@
 # Version 1.3
 
 * FEAT #411: Allow `Hyperparameter` to be removed from `ConfigurationSpace`.
+* FEAT #446: Add `ConfigurationSpace.replace_hyperparameters()`, which returns a new
+  `ConfigurationSpace` in which hyperparameters are replaced by new ones of the same
+  name (#412). `ConfigurationSpace.remove()` now also returns a new
+  `ConfigurationSpace` and leaves the original unchanged. Setting an attribute of a
+  hyperparameter after it was created, e.g. `hp.upper = 0.3`, now warns and points
+  to `replace_hyperparameters()`.
+* FIX #446: `remove_hyperparameter_priors()` keeps nested conjunctions and supports
+  comparison forbidden clauses.
 
 # Version 1.2.2
 
