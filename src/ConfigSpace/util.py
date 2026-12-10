@@ -30,9 +30,11 @@ from __future__ import annotations
 import ast
 import re
 import copy
+import itertools
+import math
 from collections import deque
 from collections.abc import Iterator, Sequence
-from typing import TYPE_CHECKING, Any, cast, Iterable
+from typing import TYPE_CHECKING, Any, Generator, Iterable
 
 import numpy as np
 
@@ -674,190 +676,120 @@ def change_hp_value(  # noqa: D103
     return arr
 
 
-def generate_grid(
+def grid_generator(
     configuration_space: ConfigurationSpace,
     num_steps_dict: dict[str, int] | None = None,
-) -> list[Configuration]:
-    """Generates a grid of Configurations for a given ConfigurationSpace.
+) -> Generator[Configuration, None, None]:
+    """Creates a Generator for a grid of Configurations for a given ConfigurationSpace.
     Can be used, for example, for grid search.
 
     Args:
-    configuration_spac:
-        The Configuration space over which to create a grid of HyperParameter
-        Configuration values. It knows the types for all parameter values.
+        configuration_space:
+            The Configuration space over which to create a grid of HyperParameter
+            Configuration values. It knows the types for all parameter values.
+        num_steps_dict:
+            A dict containing the number of points to divide the grid side formed by
+            Hyperparameters which are either of type UniformFloatHyperparameter or
+            type UniformIntegerHyperparameter. The keys in the dict should be the names
+            of the corresponding Hyperparameters and the values should be the number of
+            points to divide the grid side formed by the corresponding Hyperparameter in to.
 
-    num_steps_dic:
-        A dict containing the number of points to divide the grid side formed by
-        Hyperparameters which are either of type UniformFloatHyperparameter or
-        type UniformIntegerHyperparameter. The keys in the dict should be the names
-        of the corresponding Hyperparameters and the values should be the number of
-        points to divide the grid side formed by the corresponding Hyperparameter in to.
-
-    Returns:
-        List containing Configurations. It is a cartesian product of tuples
-        of HyperParameter values.
-        Each tuple lists the possible values taken by the corresponding HyperParameter.
-        Within the cartesian product, in each element, the ordering of HyperParameters
-        is the same for the OrderedDict within the ConfigurationSpace.
+    Yields:
+        A generator producing Configurations for a given ConfigurationSpace as a cartesian product of HyperParameter ranges.
+        It is a cartesian product of each non conditional hyperparameter range, after which the conditional hyperparameter ranges are added recursively.
     """
 
-    def _get_value_set(num_steps_dict: dict[str, int] | None, hp_name: str) -> tuple:
-        param = configuration_space[hp_name]
-        if isinstance(param, (CategoricalHyperparameter)):
-            return cast(tuple, param.choices)
+    def _hyperparameter_range(hp: Hyperparameter, num_steps: int | None) -> Iterable[Any]:
+        """Constructs the range of the hyperparameter or tuple for categorical / ordinal hyperparameters and constants."""
+        
+        def frange(lower: float, upper: float, numsteps: int, log: bool=False, as_int: bool=False) -> Generator[float, None, None]:
+            """Range function for floats. For some reason this does not exist by default in Python, and Numpy returns arrays instead of generators."""
+            if log:
+                lower_source, upper_source = lower, upper
+                lower, upper = math.log(lower), math.log(upper)
+            span = upper - lower
+            previous = None
+            for i in range(numsteps):
+                # Computed per index (not by summing steps) so float error can't drop the last point
+                x = upper if i == numsteps - 1 else lower + span * i / (numsteps - 1)
+                if log:  # Capping for float rounding errors in exp
+                    value = min(max(math.exp(x), lower_source), upper_source)
+                    if as_int:
+                        value = round(value)
+                else:
+                    value = round(x) if as_int else x
+                if as_int and value == previous:  # More steps than integers in the range rounds several steps onto the same value
+                    continue
+                previous = value
+                yield value
 
-        if isinstance(param, (OrdinalHyperparameter)):
-            return cast(tuple, param.sequence)
+        if isinstance(hp, (CategoricalHyperparameter)):
+            return hp.choices
+        elif isinstance(hp, (OrdinalHyperparameter)):
+            return hp.sequence
+        elif isinstance(hp, Constant):
+            return (hp.value,)
+        elif num_steps is None or num_steps <= 1:  # The latter two hyperparameter require a number of steps, do a quick check if to see if we can proceed
+            raise ValueError(f"No valid number of steps provided for {hp.name} i.e. the number of points to divide {hp.name} into (num_steps == {num_steps}).")
+        elif isinstance(hp, UniformIntegerHyperparameter):
+            return frange(hp.lower, hp.upper, num_steps, log=hp.log, as_int=True)
+        elif isinstance(hp, UniformFloatHyperparameter):
+            return frange(hp.lower, hp.upper, num_steps, log=hp.log)
+        raise TypeError(f"Unknown hyperparameter type {type(hp)}")
 
-        if isinstance(param, Constant):
-            return (param.value,)
+    def _cartesian_product_generator(hps: list[Hyperparameter]) -> Generator[tuple, None, None]:
+        """Constructs a generator that produces a cartesian product of the Hyperparameter values."""
+        hp_ranges = [_hyperparameter_range(hp, num_steps_dict.get(hp.name, None) if num_steps_dict else None) for hp in hps]
+        if not hp_ranges:
+            # Itertools.product returns an empty tuple if hp_ranges is empty, to prevent this we check if the list contains anything before unpacking
+            return itertools.product([])
+        return itertools.product(*hp_ranges)
 
-        if isinstance(param, UniformFloatHyperparameter):
-            if param.log:
-                lower, upper = np.log([param.lower, param.upper])
+    regular_hyperparameters = [
+        hp
+        for hp in configuration_space.values()
+        if hp.name not in configuration_space.conditional_hyperparameters
+    ]
+    regular_hyperparameter_names = [hp.name for hp in regular_hyperparameters]
+
+    def _missing_active_conditionals(values: dict[str, Any]) -> list[Hyperparameter]:
+        """All conditional hyperparameters that are active given values, but not set yet."""
+        all_values = {name: values.get(name, NotSet) for name in configuration_space}
+        return [
+            configuration_space[name]
+            for name in configuration_space.conditional_hyperparameters
+            if name not in values
+            and all(condition.satisfied_by_value(all_values) for condition in configuration_space.parent_conditions_of[name])
+        ]
+
+    def _is_forbidden(values: dict[str, Any]) -> bool:
+        """Forbiddens treat unset hyperparameters as not matching, so partial values are fine."""
+        return any(forbidden.is_forbidden_value(values) for forbidden in configuration_space.forbidden_clauses)
+
+    def generate_with_conditionals(regular_configuration: dict[str, Any], active_conditionals: list[Hyperparameter]) -> Generator[Configuration, None, None]:
+        """Recursively adds all conditional hyperparameters to some configuration of regular HPs."""
+        for conditional_configuration in _cartesian_product_generator(active_conditionals):
+            new_configuration = regular_configuration.copy()
+            for hp, value in zip(active_conditionals, conditional_configuration):  # Combine the existing configuration with new conditional values
+                new_configuration[hp.name] = value
+            if _is_forbidden(new_configuration):  # The grid generator generates all possible combinations, including those violating the Forbidden rules
+                continue
+            missing = _missing_active_conditionals(new_configuration)
+            if missing:
+                yield from generate_with_conditionals(new_configuration, missing)
             else:
-                lower, upper = param.lower, param.upper
+                yield Configuration(configuration_space, values=new_configuration)
 
-            if num_steps_dict is not None and param.name in num_steps_dict:
-                num_steps = num_steps_dict[param.name]
-                grid_points = np.linspace(lower, upper, num_steps)
-            else:
-                raise ValueError(
-                    "num_steps_dict is None or doesn't contain the number of points"
-                    f" to divide {param.name} into. And its quantization factor "
-                    "is None. Please provide/set one of these values.",
-                )
-
-            if param.log:
-                grid_points = np.exp(grid_points)
-
-            # Avoiding rounding off issues
-            grid_points[0] = max(grid_points[0], param.lower)
-            grid_points[-1] = min(grid_points[-1], param.upper)
-
-            return tuple(grid_points)
-
-        if isinstance(param, UniformIntegerHyperparameter):
-            if param.log:
-                lower, upper = np.log([param.lower, param.upper])
-            else:
-                lower, upper = param.lower, param.upper
-
-            if num_steps_dict is not None and param.name in num_steps_dict:
-                num_steps = num_steps_dict[param.name]
-                grid_points = np.linspace(lower, upper, num_steps)
-            else:
-                raise ValueError(
-                    "num_steps_dict is None or doesn't contain the number of points "
-                    f"to divide {param.name} into. And its quantization factor "
-                    "is None. Please provide/set one of these values.",
-                )
-
-            if param.log:
-                grid_points = np.exp(grid_points)
-            grid_points = np.round(grid_points).astype(int)
-
-            # Avoiding rounding off issues
-            grid_points[0] = max(grid_points[0], param.lower)
-            grid_points[-1] = min(grid_points[-1], param.upper)
-
-            return tuple(grid_points)
-
-        raise TypeError(f"Unknown hyperparameter type {type(param)}")
-
-    def _get_cartesian_product(
-        value_sets: list[tuple],
-        hp_names: list[str],
-    ) -> list[dict[str, Any]]:
-        import itertools
-
-        if len(value_sets) == 0:
-            # Edge case
-            return []
-
-        grid = []
-        for element in itertools.product(*value_sets):
-            config_dict = dict(zip(hp_names, element))
-            grid.append(config_dict)
-
-        return grid
-
-    # Each tuple within is the grid values to be taken on by a Hyperparameter
-    value_sets = []
-    hp_names = []
-
-    # Get HP names and allowed grid values they can take for the HPs at the top
-    # level of ConfigSpace tree
-    for hp_name in configuration_space.unconditional_hyperparameters:
-        value_sets.append(_get_value_set(num_steps_dict, hp_name))
-        hp_names.append(hp_name)
-
-    # Create a Cartesian product of above allowed values for the HPs. Hold them in an
-    # "unchecked" deque because some of the conditionally dependent HPs may become
-    # active for some of the elements of the Cartesian product and in these cases
-    # creating a Configuration would throw an Error (see below).
-    # Creates a deque of Configuration dicts
-    unchecked_grid_pts = deque(_get_cartesian_product(value_sets, hp_names))
-    checked_grid_pts = []
-
-    while len(unchecked_grid_pts) > 0:
-        try:
-            grid_point = Configuration(
-                configuration_space,
-                values=unchecked_grid_pts[0],
-            )
-            checked_grid_pts.append(grid_point)
-
-        # When creating a configuration that violates a forbidden clause, simply skip it
-        except ForbiddenValueError:
-            unchecked_grid_pts.popleft()
+    for configuration in _cartesian_product_generator(regular_hyperparameters):
+        configuration_dict = {key: value for key, value in zip(regular_hyperparameter_names, configuration)}
+        if _is_forbidden(configuration_dict):  # The grid generator generates all possible combinations, including those violating the Forbidden rules
             continue
-
-        except ActiveHyperparameterNotSetError:
-            value_sets = []
-            hp_names = []
-            new_active_hp_names = []
-
-            # "for" loop over currently active HP names
-            for hp_name in unchecked_grid_pts[0]:
-                value_sets.append((unchecked_grid_pts[0][hp_name],))
-                hp_names.append(hp_name)
-                # Checks if the conditionally dependent children of already active
-                # HPs are now active
-                # TODO: Shorten this
-                for new_hp_name in configuration_space._dag.nodes[hp_name].children:
-                    if (
-                        new_hp_name not in new_active_hp_names
-                        and new_hp_name not in unchecked_grid_pts[0]
-                    ):
-                        all_cond_ = True
-                        for cond in configuration_space.parent_conditions_of[
-                            new_hp_name
-                        ]:
-                            if not cond.satisfied_by_value(unchecked_grid_pts[0]):
-                                all_cond_ = False
-                        if all_cond_:
-                            new_active_hp_names.append(new_hp_name)
-
-            for hp_name in new_active_hp_names:
-                value_sets.append(_get_value_set(num_steps_dict, hp_name))
-                hp_names.append(hp_name)
-
-            # this check might not be needed, as there is always going to be a new
-            # active HP when in this except block?
-            if len(new_active_hp_names) <= 0:
-                raise RuntimeError(
-                    "Unexpected error: There should have been a newly activated"
-                    " hyperparameter for the current configuration values:"
-                    f" {unchecked_grid_pts[0]!s}. Please contact the developers with"
-                    " the code you ran and the stack trace.",
-                ) from None
-
-            new_conditonal_grid = _get_cartesian_product(value_sets, hp_names)
-            unchecked_grid_pts += new_conditonal_grid
-        unchecked_grid_pts.popleft()
-
-    return checked_grid_pts
+        missing = _missing_active_conditionals(configuration_dict)
+        if missing:
+            yield from generate_with_conditionals(configuration_dict, missing)
+        else:
+            # NOTE: Build vector instead and call check_configuration here directly?
+            yield Configuration(configuration_space, values=configuration_dict)
 
 
 def parse_expression_from_string(

@@ -69,9 +69,9 @@ from ConfigSpace.util import (
     change_hp_value,
     deactivate_inactive_hyperparameters,
     fix_types,
-    generate_grid,
     get_one_exchange_neighbourhood,
     get_random_neighbor,
+    grid_generator,
     impute_inactive_values,
     parse_expression_from_string,
 )
@@ -462,7 +462,7 @@ def test_fix_types():
         assert fix_types(c_str, cs) == c
 
 
-def test_generate_grid():
+def test_grid_generator():
     """Test grid generation."""
     # Sub-test 1
     cs = ConfigurationSpace(seed=1234)
@@ -476,11 +476,16 @@ def test_generate_grid():
     cs.add([float1, int1, cat1, ord1, const1])
 
     num_steps_dict = {"float1": 11, "int1": 6}
-    generated_grid = generate_grid(cs, num_steps_dict)
+    generated_grid = list(grid_generator(cs, num_steps_dict))
+    # cat1 2
+    # const1 1
+    # float1 11
+    # int1 6
+    # ord1 3
 
     # Check randomly pre-selected values in the generated_grid
     # 2 * 1 * 11 * 6 * 3 total diff. possible configurations
-    assert len(generated_grid) == 396
+    assert len(generated_grid) == 396, "Wrong number of generated configurations"
     # Check 1st and last generated configurations completely:
     first_expected_dict = {
         "cat1": "T",
@@ -517,7 +522,7 @@ def test_generate_grid():
     cs.add([float1, int1])
 
     num_steps_dict = {"float1": 11, "int1": 6}
-    generated_grid = generate_grid(cs, num_steps_dict)
+    generated_grid = list(grid_generator(cs, num_steps_dict))
 
     assert len(generated_grid) == 66
     # Check 1st and last generated configurations completely:
@@ -530,7 +535,7 @@ def test_generate_grid():
     cs = ConfigurationSpace(seed=1234)
     cs.add([cat1])
 
-    generated_grid = generate_grid(cs)
+    generated_grid = list(grid_generator(cs))
 
     assert len(generated_grid) == 2
     # Check 1st and last generated configurations completely:
@@ -541,7 +546,7 @@ def test_generate_grid():
     cs = ConfigurationSpace(seed=1234)
     cs.add([const1])
 
-    generated_grid = generate_grid(cs)
+    generated_grid = list(grid_generator(cs))
 
     assert len(generated_grid) == 1
     # Check 1st and only generated configuration completely:
@@ -550,10 +555,9 @@ def test_generate_grid():
     # Test: no hyperparameters yet
     cs = ConfigurationSpace(seed=1234)
 
-    generated_grid = generate_grid(cs, num_steps_dict)
-
-    # For the case of no hyperparameters, in get_cartesian_product, itertools.product() returns
-    # a single empty tuple element which leads to a single empty Configuration.
+    generated_grid = list(grid_generator(cs, num_steps_dict))
+    # For the case of no hyperparameters, grid_generator returns an empty list
+    # because there are no hyperparameters to form configurations from.
     assert len(generated_grid) == 0
 
     # Sub-test 3
@@ -595,35 +599,31 @@ def test_generate_grid():
     cond_3 = GreaterThanCondition(float2_cond, int2_cond, 50)
     cs2.add([cond_3])
     num_steps_dict1 = {"float1": 4, "int2_cond": 3, "float2_cond": 3, "int1": 3}
-    generated_grid = generate_grid(cs2, num_steps_dict1)
+    generated_grid = list(grid_generator(cs2, num_steps_dict1))
     assert len(generated_grid) == 18
 
     # RR: I manually generated the grid and verified the values were correct.
     # Check 1st and last generated configurations completely:
     first_expected_dict = {"float1": -1.0, "int1": 0}
-    last_expected_dict = {
-        "float1": -1.0,
-        "int1": 1000,
-        "int2_cond": 100,
-        "float2_cond": 100.0,
-    }
+    # The grid is generated depth-first, so the deepest conditional configurations
+    # (int2_cond/float2_cond) come right after their parent, not at the end
+    last_expected_dict = {"float1": 1.0, "int1": 1000}
 
     assert dict(generated_grid[0]) == first_expected_dict
 
-    # This was having slight numerical instability (99.99999999999994 vs 100.0) and so
-    # we manually do a pass over each value
-    last_config = generated_grid[-1]
-    for expected_value in last_config.values():
-        generated_value = expected_value
-        if isinstance(generated_value, float):
-            assert generated_value == approx(expected_value)
-        else:
-            assert generated_value == expected_value
+    # approx guards against float noise (e.g. 99.99999999999994 vs 100.0) and also
+    # requires the exact same set of keys
+    assert dict(generated_grid[-1]) == approx(last_expected_dict)
     # Here, we test that a few randomly chosen values in the generated grid
     # correspond to the ones I checked.
+    # NOTE: Should we not check the full configuration instead?
     assert generated_grid[3]["int1"] == 1000
-    assert generated_grid[12]["cat1_cond"] == "orange"
-    assert generated_grid[-2]["float2_cond"] == pytest.approx(
+    assert (
+        generated_grid[8]["cat1_cond"] == "apple"
+    )  # NOTE: Was index 12, code changed order
+    assert generated_grid[5][
+        "float2_cond"
+    ] == pytest.approx(  # NOTE: Was index 5, code changed order
         31.622776601683803,
         abs=1e-3,
     )
@@ -634,16 +634,15 @@ def test_generate_grid():
     cs.add([float1])
 
     num_steps_dict = {"float1": 11}
-    try:
-        generated_grid = generate_grid(cs)
-    except ValueError as e:
-        assert (
-            str(e) == "num_steps_dict is None or doesn't contain "
-            "the number of points to divide float1 into. And its quantization "
-            "factor is None. Please provide/set one of these values."
-        )
+    with pytest.raises(ValueError) as e:
+        generated_grid = list(grid_generator(cs))
+    assert (
+        str(e.value)
+        == "No valid number of steps provided for float1 i.e. the number of points"
+        " to divide float1 into (num_steps == None)."
+    )
 
-    generated_grid = generate_grid(cs, num_steps_dict)
+    generated_grid = list(grid_generator(cs, num_steps_dict))
 
     assert len(generated_grid) == 11
     # Check 1st and last generated configurations completely:
@@ -661,13 +660,35 @@ def test_generate_grid():
         ),
     )
 
-    generated_grid = generate_grid(cs, {"int1": 2})
+    generated_grid = list(grid_generator(cs, {"int1": 2}))
 
     assert len(generated_grid) == 8
-    assert dict(generated_grid[0]) == {"cat1": "F", "ord1": "1"}
-    assert dict(generated_grid[1]) == {"cat1": "F", "ord1": "2"}
-    assert dict(generated_grid[2]) == {"cat1": "T", "ord1": "1", "int1": 0}
-    assert dict(generated_grid[-1]) == {"cat1": "T", "ord1": "3", "int1": 1000}
+    assert dict(generated_grid[0]) == {"cat1": "T", "ord1": "1", "int1": 0}
+    assert dict(generated_grid[1]) == {"cat1": "T", "ord1": "1", "int1": 1000}
+    assert dict(generated_grid[2]) == {"cat1": "T", "ord1": "2", "int1": 0}
+    assert dict(generated_grid[3]) == {"cat1": "T", "ord1": "2", "int1": 1000}
+    assert dict(generated_grid[4]) == {"cat1": "T", "ord1": "3", "int1": 0}
+    assert dict(generated_grid[5]) == {"cat1": "T", "ord1": "3", "int1": 1000}
+    assert dict(generated_grid[6]) == {"cat1": "F", "ord1": "1"}
+    assert dict(generated_grid[7]) == {"cat1": "F", "ord1": "2"}
+
+
+def test_grid_generator_includes_upper_bound():
+    # 12 steps over (-1, 1) gives a step of 2/11; summing steps used to overshoot
+    # the upper bound through float error and silently drop the last grid point
+    cs = ConfigurationSpace({"float": (-1.0, 1.0)})
+    values = [config["float"] for config in grid_generator(cs, {"float": 12})]
+    assert len(values) == 12
+    assert values[0] == -1.0
+    assert values[-1] == 1.0
+
+
+def test_grid_generator_no_duplicate_integers():
+    # More steps than integers in the range: rounding maps several steps onto the
+    # same integer, which must not produce duplicate configurations
+    cs = ConfigurationSpace({"int": (1, 3)})
+    values = [config["int"] for config in grid_generator(cs, {"int": 5})]
+    assert values == [1, 2, 3]
 
 
 def test_parse_expression_from_string_forbidden():
