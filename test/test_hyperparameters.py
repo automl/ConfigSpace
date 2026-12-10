@@ -2708,6 +2708,7 @@ def test_categorical_with_wrong_length_weights():
         ([1, np.nan, 1], "Weights must be finite."),
         ([1, 10**400, 1], "Weights must be finite."),
         ([1e308, 1e308, 1], "The sum of the weights overflows."),
+        ([[1], [2], [3]], "Weights must be a flat list of numbers."),
     ],
 )
 def test_non_finite_weights(weights, match):

@@ -451,6 +451,8 @@ def weights_to_probabilities(
         _weights: Array[f64] = np.asarray(weights, dtype=f64)
     except OverflowError as e:  # e.g. a Python int too large for a float
         raise ValueError(f"Weights must be finite. Got {weights}.") from e
+    if _weights.ndim != 1:
+        raise ValueError(f"Weights must be a flat list of numbers. Got {weights}.")
     if not np.all(np.isfinite(_weights)):
         raise ValueError(f"Weights must be finite. Got {weights}.")
     if np.any(_weights < 0):
