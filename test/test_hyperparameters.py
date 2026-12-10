@@ -2680,7 +2680,7 @@ def test_categorical_with_all_zero_weights():
 def test_categorical_with_wrong_length_weights():
     with pytest.raises(
         ValueError,
-        match="The list of weights and the list of choices are required to be of same length.",
+        match="The list of weights and the list of values are required to be of same length.",
     ):
         CategoricalHyperparameter(
             name="param",
@@ -2691,7 +2691,7 @@ def test_categorical_with_wrong_length_weights():
 
     with pytest.raises(
         ValueError,
-        match="The list of weights and the list of choices are required to be of same length.",
+        match="The list of weights and the list of values are required to be of same length.",
     ):
         CategoricalHyperparameter(
             name="param",
@@ -2699,6 +2699,23 @@ def test_categorical_with_wrong_length_weights():
             default_value="A",
             weights=[0.1, 0.0, 0.5, 0.3],
         )
+
+
+@pytest.mark.parametrize(
+    ("weights", "match"),
+    [
+        ([1, np.inf, 1], "Weights must be finite."),
+        ([1, np.nan, 1], "Weights must be finite."),
+        ([1, 10**400, 1], "Weights must be finite."),
+        ([1e308, 1e308, 1], "The sum of the weights overflows."),
+        ([[1], [2], [3]], "Weights must be a flat list of numbers."),
+    ],
+)
+def test_non_finite_weights(weights, match):
+    with pytest.raises(ValueError, match=match):
+        CategoricalHyperparameter("param", ["A", "B", "C"], weights=weights)
+    with pytest.raises(ValueError, match=match):
+        OrdinalHyperparameter("param", ["A", "B", "C"], weights=weights)
 
 
 def test_categorical_with_negative_weights():
@@ -2792,9 +2809,35 @@ def test_ordinal_get_order():
     assert f1.get_order("freezing") != 3
 
 
-def test_ordinal_get_seq_order():
-    f1 = OrdinalHyperparameter("temp", ["freezing", "cold", "warm", "hot"])
+def test_ordinal_get_seq_order_and_weights():
+    f1 = OrdinalHyperparameter(
+        "temp",
+        ["freezing", "cold", "warm", "hot"],
+        weights=[1, 10, 20, 30],
+    )
     assert tuple(f1.get_seq_order()) == (0, 1, 2, 3)
+    assert f1.weights == (1, 10, 20, 30)
+    # Check that the weights are used to sample
+    cs = ConfigurationSpace()
+    cs.add(f1)
+    sample_counts = {
+        "freezing": 0,
+        "cold": 0,
+        "warm": 0,
+        "hot": 0,
+    }
+    samples = cs.sample_configuration(1000)
+    for sample in samples:
+        sample_counts[sample[f1.name]] += 1
+    print(
+        sample_counts["freezing"],
+        sample_counts["cold"],
+        sample_counts["warm"],
+        sample_counts["hot"],
+    )
+    assert sample_counts["freezing"] < sample_counts["cold"]
+    assert sample_counts["cold"] < sample_counts["warm"]
+    assert sample_counts["warm"] < sample_counts["hot"]
 
 
 def test_ordinal_get_neighbors():
@@ -2814,6 +2857,27 @@ def test_ordinal_get_neighbors():
         f1.neighbors_values("warm", n=2),
         ["cold", "hot"],
     )
+
+
+def test_ordinal_get_neighbors_weighted():
+    f1 = OrdinalHyperparameter(
+        "temp",
+        ["freezing", "cold", "warm", "hot"],
+        weights=[0, 1, 3, 1],
+    )
+    rs = np.random.RandomState(1)
+    # A zero-weight neighbor stays reachable: falls back to uniform
+    picks = [f1.neighbors_vectorized(1, n=1, seed=rs)[0] for _ in range(2000)]
+    assert 0.45 < np.mean(np.array(picks) == 0) < 0.55
+    # Requesting both still returns both
+    np.testing.assert_array_equal(f1.neighbors_vectorized(1, n=2, seed=rs), [0, 2])
+    # Around "warm": "cold" and "hot" have equal weight, so ~50/50
+    picks = [f1.neighbors_vectorized(2, n=1, seed=rs)[0] for _ in range(2000)]
+    assert 0.45 < np.mean(np.array(picks) == 1) < 0.55
+
+    f2 = OrdinalHyperparameter("x", [1, 2, 3], weights=[1, 1, 3])
+    picks = [f2.neighbors_vectorized(1, n=1, seed=rs)[0] for _ in range(2000)]
+    assert 0.7 < np.mean(np.array(picks) == 2) < 0.8
 
 
 def test_get_num_neighbors():

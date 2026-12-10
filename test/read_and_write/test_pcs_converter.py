@@ -662,6 +662,15 @@ def test_write_categorical_with_weights():
             pcs.write(cs)
 
 
+def test_write_ordinal_with_weights():
+    cs = ConfigurationSpace()
+    cs.add(OrdinalHyperparameter("a", ["x", "y", "z"], weights=[1, 3, 0]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ValueError, match="The pcs format does not support ord"):
+            pcs_new.write(cs)
+
+
 def test_write_numerical_cond_and_forb():
     cs = ConfigurationSpace(seed=12345)
 

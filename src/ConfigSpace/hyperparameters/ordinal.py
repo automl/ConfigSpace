@@ -8,10 +8,15 @@ from typing_extensions import deprecated, override
 
 import numpy as np
 
-from ConfigSpace.hyperparameters.distributions import UniformIntegerDistribution
+from ConfigSpace.hyperparameters.distributions import (
+    Distribution,
+    UniformIntegerDistribution,
+    WeightedIntegerDiscreteDistribution,
+)
 from ConfigSpace.hyperparameters.hp_components import (
     TransformerSeq,
     ordinal_neighborhood,
+    weights_to_probabilities,
 )
 from ConfigSpace.hyperparameters.hyperparameter import Hyperparameter
 from ConfigSpace.types import Array, Mask, NotSet, _NotSet, f64, i64
@@ -38,6 +43,9 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
     sequence: tuple[Any, ...]
     """Sequence of values the hyperparameter can take on."""
 
+    weights: tuple[float, ...] | None
+    """The weights of the choices. If `None`, the choices are sampled uniformly."""
+
     name: str
     """Name of the hyperparameter, with which it can be accessed."""
 
@@ -51,6 +59,7 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
     """Size of the hyperparameter, which is the number of possible values the
     hyperparameter can take on within the specified sequence."""
 
+    probabilities: Array[f64] = field(repr=False)
     _contains_sequence_as_value: bool
 
     def __init__(
@@ -59,6 +68,7 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
         sequence: Sequence[Any],
         default_value: Any | _NotSet = NotSet,
         meta: Mapping[Hashable, Any] | None = None,
+        weights: Sequence[float] | None = None,
     ) -> None:
         """Initialize an ordinal hyperparameter.
 
@@ -71,6 +81,11 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
                 Default value of the hyperparameter
             meta:
                 Field for holding meta data provided by the user
+            weights:
+                The weights of the choices. If `None`, the choices are sampled
+                uniformly. If given, the probabilities are normalized to sum to 1.
+                The length of the weights has to be the same as the length of the
+                choices.
         """
         # TODO: Maybe give some way to not check this, i.e. for large sequences
         # of int...
@@ -90,6 +105,21 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
                 f"Got {default_value!r} which is not in {sequence}.",
             )
 
+        tupled_weights, probabilities = weights_to_probabilities(
+            weights,
+            size,
+        )
+
+        # We only need to pass probabilties if they are non-uniform...
+        vector_dist: Distribution
+        if weights is not None:
+            vector_dist = WeightedIntegerDiscreteDistribution(
+                size=size,
+                probabilities=np.asarray(probabilities),
+            )
+        else:
+            vector_dist = UniformIntegerDistribution(size=size)
+
         try:
             # This can fail with a ValueError if the choices contain arbitrary objects
             # that are list like.
@@ -108,7 +138,9 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
         except ValueError:
             seq_choices = list(sequence)
 
+        self.probabilities = probabilities
         self.sequence = tuple(sequence)
+        self.weights = tupled_weights
 
         # If the Hyperparameter recieves as a Sequence during legality checks or
         # conversions, we need to inform it that one of the values is a Sequence itself,
@@ -122,10 +154,14 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
             name=name,
             size=size,
             default_value=default_value,
+            vector_dist=vector_dist,
             meta=meta,
             transformer=TransformerSeq(seq=seq_choices),
-            neighborhood=partial(ordinal_neighborhood, size=int(size)),
-            vector_dist=UniformIntegerDistribution(size=size),
+            neighborhood=partial(
+                ordinal_neighborhood,
+                size=int(size),
+                probabilities=probabilities if weights is not None else None,
+            ),
             neighborhood_size=self._ordinal_neighborhood_size,
             value_cast=None,
         )
@@ -173,6 +209,28 @@ class OrdinalHyperparameter(Hyperparameter[Any, Any]):
             f"Default: {self.default_value}",
         ]
         return ", ".join(parts)
+
+    def __eq__(self, other: Any) -> bool:
+        if (
+            not isinstance(other, self.__class__)
+            or self.name != other.name
+            or self.default_value != other.default_value
+            or self.sequence != other.sequence
+        ):
+            return False
+
+        # Sequences are identical, so probabilities line up index by index
+        return bool(np.array_equal(self.probabilities, other.probabilities))
+
+    def to_uniform(self) -> OrdinalHyperparameter:
+        """Converts this hyperparameter to have uniform weights."""
+        return OrdinalHyperparameter(
+            name=self.name,
+            sequence=self.sequence,
+            default_value=self.default_value,
+            meta=self.meta,
+            weights=None,
+        )
 
     @override
     def to_vector(self, value: Any | Sequence[Any] | Array[Any]) -> f64 | Array[f64]:

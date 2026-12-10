@@ -14,7 +14,11 @@ from ConfigSpace.hyperparameters.distributions import (
     UniformIntegerDistribution,
     WeightedIntegerDiscreteDistribution,
 )
-from ConfigSpace.hyperparameters.hp_components import Neighborhood, TransformerSeq
+from ConfigSpace.hyperparameters.hp_components import (
+    Neighborhood,
+    TransformerSeq,
+    weights_to_probabilities,
+)
 from ConfigSpace.hyperparameters.hyperparameter import Hyperparameter
 from ConfigSpace.types import Array, Mask, NotSet, _NotSet, f64
 
@@ -136,7 +140,7 @@ class CategoricalHyperparameter(Hyperparameter[Any, Any]):
         choices: Sequence[Any],
         default_value: Any | _NotSet = NotSet,
         meta: Mapping[Hashable, Any] | None = None,
-        weights: Sequence[float] | Array[np.number] | None = None,
+        weights: Sequence[float] | None = None,
     ) -> None:
         """Initialize a categorical hyperparameter.
 
@@ -185,35 +189,10 @@ class CategoricalHyperparameter(Hyperparameter[Any, Any]):
                         " is allowed.",
                     )
 
-        if isinstance(weights, set):
-            raise TypeError(
-                "Using a set of weights is prohibited as it can result in "
-                "non-deterministic behavior. Please use a list or a tuple.",
-            )
-
-        if isinstance(weights, Sequence):
-            if len(weights) != len(choices):
-                raise ValueError(
-                    "The list of weights and the list of choices are required to be"
-                    f" of same length. Gave {len(weights)} weights and"
-                    f" {len(choices)} choices.",
-                )
-            if any(weight < 0 for weight in weights):
-                raise ValueError(
-                    f"Negative weights are not allowed. Got {weights}.",
-                )
-            if all(weight == 0 for weight in weights):
-                raise ValueError(
-                    "All weights are zero, at least one weight has to be strictly"
-                    " positive.",
-                )
-            tupled_weights = tuple(weights)
-        elif weights is not None:
-            raise TypeError(
-                f"The weights have to be a list, tuple or None. Got {weights!r}.",
-            )
-        else:
-            tupled_weights = None
+        tupled_weights, probabilities = weights_to_probabilities(
+            weights,
+            len(choices),
+        )
 
         if default_value is not NotSet and default_value not in choices:
             raise ValueError(
@@ -222,11 +201,6 @@ class CategoricalHyperparameter(Hyperparameter[Any, Any]):
             )
 
         size = len(choices)
-        if weights is None:
-            probabilities: Array[f64] = np.full(size, fill_value=1 / size, dtype=f64)
-        else:
-            _weights: Array[f64] = np.asarray(weights, dtype=f64)
-            probabilities = _weights / np.sum(_weights)
 
         if default_value is NotSet and weights is None:
             default_value = choices[0]

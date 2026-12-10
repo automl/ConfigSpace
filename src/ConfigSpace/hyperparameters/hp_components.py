@@ -416,6 +416,58 @@ class UnitScaler(Transformer[DType]):
         return self.legal_value_single(value)
 
 
+def weights_to_probabilities(
+    weights: Sequence[float] | None,
+    size: int,
+) -> tuple[tuple[float, ...] | None, Array[f64]]:
+    """Validate the weights of a categorical/ordinal and turn them into probabilities.
+
+    Args:
+        weights: The weights given by the user, or `None` for uniform.
+        size: The number of choices/values the weights should match.
+
+    Returns:
+        The weights as a tuple (or `None`) and the normalized probabilities.
+    """
+    if isinstance(weights, set):
+        raise TypeError(
+            "Using a set of weights is prohibited as it can result in "
+            "non-deterministic behavior. Please use a list or a tuple.",
+        )
+
+    if weights is None:
+        return None, np.full(size, fill_value=1 / size, dtype=f64)
+
+    if not isinstance(weights, Sequence):
+        raise TypeError(
+            f"The weights have to be a list, tuple or None. Got {weights!r}.",
+        )
+    if len(weights) != size:
+        raise ValueError(
+            "The list of weights and the list of values are required to be"
+            f" of same length. Gave {len(weights)} weights and {size} values.",
+        )
+    try:
+        _weights: Array[f64] = np.asarray(weights, dtype=f64)
+    except OverflowError as e:  # e.g. a Python int too large for a float
+        raise ValueError(f"Weights must be finite. Got {weights}.") from e
+    if _weights.ndim != 1:
+        raise ValueError(f"Weights must be a flat list of numbers. Got {weights}.")
+    if not np.all(np.isfinite(_weights)):
+        raise ValueError(f"Weights must be finite. Got {weights}.")
+    if np.any(_weights < 0):
+        raise ValueError(f"Negative weights are not allowed. Got {weights}.")
+    if np.all(_weights == 0):
+        raise ValueError(
+            "All weights are zero, at least one weight has to be strictly positive.",
+        )
+    with np.errstate(over="ignore"):
+        total = np.sum(_weights)
+    if not np.isfinite(total):
+        raise ValueError(f"The sum of the weights overflows. Got {weights}.")
+    return tuple(weights), _weights / total
+
+
 def ordinal_neighborhood(
     vector: f64,
     n: int,
@@ -423,6 +475,7 @@ def ordinal_neighborhood(
     size: int,
     std: float | None = None,  # noqa: ARG001
     seed: RandomState | None = None,
+    probabilities: Array[f64] | None = None,
 ) -> Array[f64]:
     """Get the neighborhood of a vectorized ordinal value.
 
@@ -440,6 +493,10 @@ def ordinal_neighborhood(
         size: The size of the sequence.
         std: The standard deviation of the neighborhood.
         seed: The seed for the random number generator.
+        probabilities: The probabilities of each element in the sequence. If
+            given and only one neighbor is requested, the neighbor is sampled
+            according to these probabilities instead of uniformly. If either
+            neighbor has zero probability, the neighbor is sampled uniformly.
 
     Returns:
         The neighborhood of the vectorized value.
@@ -467,7 +524,14 @@ def ordinal_neighborhood(
         return neighbors
 
     seed = np.random.RandomState() if seed is None else seed
-    return np.array([seed.choice(neighbors)], dtype=f64)
+    p = None
+    if probabilities is not None:
+        neighbor_probs = probabilities[neighbors.astype(np.int64)]
+        # A zero-weight neighbor must stay reachable, otherwise neighborhood search
+        # can get stuck when the other neighbor is forbidden: fall back to uniform.
+        if np.all(neighbor_probs > 0):
+            p = neighbor_probs / neighbor_probs.sum()
+    return np.array([seed.choice(neighbors, p=p)], dtype=f64)
 
 
 # HACK: Technically `Any` isn't an `np.number` that the Transformer expects
