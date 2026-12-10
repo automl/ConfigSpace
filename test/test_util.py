@@ -413,6 +413,22 @@ def test_check_neighbouring_config_diamond_str():
     np.testing.assert_almost_equal(new_array, expected_array)
 
 
+def test_random_neighbor_zero_weight_ordinal_with_forbidden():
+    # The only legal neighbor of "b" has weight 0; it must still be found
+    cs = ConfigurationSpace(seed=1)
+    hp = OrdinalHyperparameter(
+        "x",
+        ["a", "b", "c"],
+        weights=[1, 1, 0],
+        default_value="b",
+    )
+    cs.add(hp)
+    cs.add(ForbiddenEqualsClause(hp, "a"))
+    config = cs.get_default_configuration()
+    for seed in range(10):
+        assert get_random_neighbor(config, seed)["x"] == "c"
+
+
 def test_fix_types():
     # Test categorical and ordinal
     for hyperparameter_type in [CategoricalHyperparameter, OrdinalHyperparameter]:

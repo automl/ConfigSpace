@@ -493,7 +493,8 @@ def ordinal_neighborhood(
         seed: The seed for the random number generator.
         probabilities: The probabilities of each element in the sequence. If
             given and only one neighbor is requested, the neighbor is sampled
-            according to these probabilities instead of uniformly.
+            according to these probabilities instead of uniformly. If either
+            neighbor has zero probability, the neighbor is sampled uniformly.
 
     Returns:
         The neighborhood of the vectorized value.
@@ -524,9 +525,10 @@ def ordinal_neighborhood(
     p = None
     if probabilities is not None:
         neighbor_probs = probabilities[neighbors.astype(np.int64)]
-        total = neighbor_probs.sum()
-        # Both neighbors having zero weight falls back to uniform
-        p = neighbor_probs / total if total > 0 else None
+        # A zero-weight neighbor must stay reachable, otherwise neighborhood search
+        # can get stuck when the other neighbor is forbidden: fall back to uniform.
+        if np.all(neighbor_probs > 0):
+            p = neighbor_probs / neighbor_probs.sum()
     return np.array([seed.choice(neighbors, p=p)], dtype=f64)
 
 

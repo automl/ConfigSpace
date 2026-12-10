@@ -2865,9 +2865,9 @@ def test_ordinal_get_neighbors_weighted():
         weights=[0, 1, 3, 1],
     )
     rs = np.random.RandomState(1)
-    # Zero-weight neighbor is never picked when only one is requested
-    for _ in range(20):
-        np.testing.assert_array_equal(f1.neighbors_vectorized(1, n=1, seed=rs), [2])
+    # A zero-weight neighbor stays reachable: falls back to uniform
+    picks = [f1.neighbors_vectorized(1, n=1, seed=rs)[0] for _ in range(2000)]
+    assert 0.45 < np.mean(np.array(picks) == 0) < 0.55
     # Requesting both still returns both
     np.testing.assert_array_equal(f1.neighbors_vectorized(1, n=2, seed=rs), [0, 2])
     # Around "warm": "cold" and "hot" have equal weight, so ~50/50
