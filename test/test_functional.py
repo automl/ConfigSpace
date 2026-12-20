@@ -8,8 +8,10 @@ from ConfigSpace.functional import (
     center_range,
     normalize,
     quantize,
+    quantize_log,
     rescale,
     scale,
+    split_arange,
 )
 
 
@@ -221,3 +223,49 @@ def test_quantize(
 ) -> None:
     quantized = quantize(x, bounds=bounds, bins=bins)
     np.testing.assert_array_equal(quantized, expected)
+
+
+def test_arange_chunked_with_step() -> None:
+    result = list(arange_chunked(0, 10, step=2, chunk_size=3))
+    expected = [np.array([0, 2, 4]), np.array([6, 8])]
+    assert len(result) == len(expected)
+    for row_result, row_exp in zip(result, expected):
+        np.testing.assert_array_equal(row_result, row_exp)
+
+    result_offset = list(arange_chunked(1, 12, step=3, chunk_size=2))
+    expected_offset = [np.array([1, 4]), np.array([7, 10])]
+    assert len(result_offset) == len(expected_offset)
+    for row_result, row_exp in zip(result_offset, expected_offset):
+        np.testing.assert_array_equal(row_result, row_exp)
+
+
+def test_split_arange_out_of_bounds_pivot() -> None:
+    np.testing.assert_array_equal(
+        split_arange(0, 5, pivot=2),
+        np.array([0, 1, 3, 4]),
+    )
+    np.testing.assert_array_equal(
+        split_arange(5, 10, pivot=2),
+        np.array([5, 6, 7, 8, 9]),
+    )
+    np.testing.assert_array_equal(
+        split_arange(0, 5, pivot=10),
+        np.array([0, 1, 2, 3, 4]),
+    )
+
+
+def test_quantize_single_bin() -> None:
+    x = np.array([0.0, 0.5, 1.0])
+    np.testing.assert_array_equal(
+        quantize(x, bounds=(0, 1), bins=1),
+        np.array([0.0, 0.0, 0.0]),
+    )
+    np.testing.assert_array_equal(
+        quantize(np.array([2.0, 6.0, 10.0]), bounds=(2, 10), bins=1),
+        np.array([2.0, 2.0, 2.0]),
+    )
+    np.testing.assert_array_equal(
+        quantize_log(x, bounds=(0, 1), scale_slice=(1.0, 100.0), bins=1),
+        np.array([0.0, 0.0, 0.0]),
+    )
+    assert quantize(np.float64(0.5), bounds=(2, 10), bins=1) == np.float64(2.0)
