@@ -72,10 +72,11 @@ def arange_chunked(
 
     n_items = int(np.ceil((stop - start) / step))
     n_chunks = int(np.ceil(n_items / chunk_size))
+    chunk_span = chunk_size * step
 
     for chunk in range(n_chunks):
-        chunk_start = start + (chunk * chunk_size)
-        chunk_stop = min(chunk_start + chunk_size, stop)
+        chunk_start = start + (chunk * chunk_span)
+        chunk_stop = min(chunk_start + chunk_span, stop)
         yield np.arange(chunk_start, chunk_stop, step)
 
 
@@ -140,8 +141,8 @@ def split_arange(frm: int, to: int, *, pivot: int) -> Array[i64]:
     Returns:
         The concatenated ranges without the pivot
     """
-    bot = np.arange(frm, pivot)
-    top = np.arange(pivot + 1, to)
+    bot = np.arange(frm, min(pivot, to))
+    top = np.arange(max(pivot + 1, frm), to)
     return np.concatenate([bot, top])
 
 
@@ -235,6 +236,14 @@ def quantize(
     """  # noqa: E501
     # Shortcut out if we have unit norm already
     l, u = bounds  # noqa: E741
+    if bins < 1:
+        raise ValueError(f"`bins` must be at least 1, got {bins}.")
+
+    if bins == 1:
+        if isinstance(x, np.ndarray):
+            return np.full(x.shape, l, dtype=f64)
+        return f64(l)
+
     unitnorm = x if bounds == (0, 1) else (x - l) / (u - l)
 
     quantization_levels = np.floor(unitnorm * bins).clip(0, bins - 1)
