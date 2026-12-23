@@ -638,3 +638,14 @@ def test_forbidden_serialisation_deserialisation():
         decoder = FORBIDDEN_DECODERS[decoder_id]
         encoded = encoder(forbidden, {})
         assert decoder(encoded, cs, {}) == forbidden
+
+
+def test_forbidden_less_than_equals_vector_array() -> None:
+    from ConfigSpace import ConfigurationSpace
+
+    cs = ConfigurationSpace({"a": (1, 10)})
+    clause = ForbiddenLessThanEqualsClause(cs["a"], 2)
+    cs.add(clause)
+    arr = np.array([[0.0, 0.5, 1.0]])
+    expected = [bool(clause.is_forbidden_vector(arr[:, i])) for i in range(3)]
+    assert clause.is_forbidden_vector_array(arr).tolist() == expected == [True, False, False]
