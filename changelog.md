@@ -9,6 +9,7 @@
   to `replace_hyperparameters()`.
 * FIX #446: `remove_hyperparameter_priors()` keeps nested conjunctions and supports
   comparison forbidden clauses.
+* FIX #450: `NotEqualsCondition` is no longer satisfied when its parent is inactive.
 
 # Version 1.2.2
 
