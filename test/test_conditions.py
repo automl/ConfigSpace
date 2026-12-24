@@ -111,6 +111,25 @@ def test_not_equals_condition():
     assert str(cond) == "child | parent != 0"
 
 
+def test_not_equals_condition_inactive_parent():
+    cs = ConfigurationSpace(
+        {"a": [0, 1], "b": ["x", "y", "z"], "c": (0.0, 1.0)},
+        seed=1,
+    )
+    cs.add(EqualsCondition(cs["b"], cs["a"], 1))
+    cond = NotEqualsCondition(cs["c"], cs["b"], "x")
+    # The default has a=0, so b is inactive and c must be inactive as well
+    cs.add(cond)
+    assert dict(cs.get_default_configuration()) == {"a": 0}
+
+    vector = np.array([0.0, np.nan, np.nan])
+    assert not cond.satisfied_by_vector(vector)
+    assert not cond.satisfied_by_vector_array(vector.reshape(-1, 1)).any()
+
+    for config in cs.sample_configuration(50):
+        assert ("c" in config) == (config.get("b") in ("y", "z"))
+
+
 def test_not_equals_condition_illegal_value():
     epsilon = UniformFloatHyperparameter(
         "epsilon",

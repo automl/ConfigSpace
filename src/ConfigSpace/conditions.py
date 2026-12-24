@@ -239,6 +239,18 @@ class NotEqualsCondition(BinaryOpCondition):
     _OP = operator.ne
     _VECTOR_OP = operator.ne
 
+    # NaN marks an inactive parent and `nan != x` is always true, so the
+    # vectorized checks need to rule it out explicitly.
+    @override
+    def satisfied_by_vector(self, vector: Array[f64]) -> bool:
+        parent_value = vector[self.parent_vector_id]
+        return not np.isnan(parent_value) and parent_value != self.vector_value
+
+    @override
+    def satisfied_by_vector_array(self, arr: Array[f64]) -> Mask:
+        vector = arr[self.parent_vector_id]
+        return ~np.isnan(vector) & (vector != self.vector_value)
+
 
 class LessThanCondition(BinaryOpCondition):
     """Hyperparameter `child` is conditional on the `parent` hyperparameter
