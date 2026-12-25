@@ -1590,9 +1590,9 @@ def test_normalint_pdf():
     wrong_shape_3 = np.array([3, 5, 7]).reshape(-1, 1)
 
     assert c1.pdf_values(point_1)[0] == pytest.approx(0.18913087287205807)
-    assert c2.pdf_values(point_1_log)[0] == pytest.approx(0.0013829743550526114)
+    assert c2.pdf_values(point_1_log)[0] == pytest.approx(0.002386003101605686)
     assert c1.pdf_values(point_2)[0] == pytest.approx(0.00041372210458180426)
-    assert c2.pdf_values(point_2_log)[0] == pytest.approx(0.0002698746029856508)
+    assert c2.pdf_values(point_2_log)[0] == pytest.approx(0.0004656063486758363)
     assert c3.pdf_values(point_3)[0] == pytest.approx(0.9834724443747417)
     # TODO - change this once the is_legal support is there
     # but does not have an actual impact of now
@@ -1613,7 +1613,7 @@ def test_normalint_pdf():
     )
     np.testing.assert_allclose(
         array_results_log,
-        np.array([0.0013829743550526114, 0.0002698746029856508, 0.0]),
+        np.array([0.002386003101605686, 0.0004656063486758363, 0.0]),
     )
 
     with pytest.raises(
@@ -1645,7 +1645,7 @@ def test_normalint_get_max_density():
     )
     c3 = NormalIntegerHyperparameter("param", lower=0, upper=2, mu=-1.2, sigma=0.5)
     assert c1.get_max_density() == pytest.approx(2.118259218934877)
-    assert c2.get_max_density() == pytest.approx(1.4595513607866044)
+    assert c2.get_max_density() == pytest.approx(1.4595476357284727)
     assert c3.get_max_density() == pytest.approx(10.927444887375877)
 
 
@@ -2052,8 +2052,8 @@ def test_betaint__pdf():
     assert c1.pdf_vector(point_outside_range_1) == 0.0
     assert c1.pdf_vector(point_outside_range_2) == 0.0
 
-    assert c2.pdf_vector(point_1_log) == pytest.approx(4.158874218496887e-05)
-    assert c2.pdf_vector(point_2_log) == pytest.approx(8.061094363679364e-05)
+    assert c2.pdf_vector(point_1_log) == pytest.approx(5.2509531649448954e-05)
+    assert c2.pdf_vector(point_2_log) == pytest.approx(0.0001017785745325572)
     assert c2.pdf_vector(point_outside_range_1_log) == 0.0
 
     c1_array = np.concatenate([c1.to_vector([2, 8]), np.array([-0.01])])
@@ -2062,7 +2062,7 @@ def test_betaint__pdf():
 
     c2_array = np.concatenate([c2.to_vector([30, 900]), np.array([-0.01])])
     array_results_log = c2.pdf_vector(c2_array)
-    expected_results_log = np.array([4.158874e-05, 8.061094e-05, 0.0])
+    expected_results_log = np.array([5.25095316e-05, 1.01778575e-04, 0.0])
 
     np.testing.assert_allclose(array_results, expected_results)
     np.testing.assert_allclose(array_results_log, expected_results_log)
@@ -2092,6 +2092,36 @@ def test_betaint_get_max_density():
     assert c1.get_max_density() == pytest.approx(1.767092411720511)
     assert c2.get_max_density() == pytest.approx(1.7777777777777777)
     assert c3.get_max_density() == pytest.approx(0.8696530286559991)
+
+
+@pytest.mark.parametrize(
+    "hp",
+    [
+        NormalIntegerHyperparameter("x", mu=10, sigma=3, lower=1, upper=100, log=True),
+        BetaIntegerHyperparameter("x", alpha=3, beta=2, lower=1, upper=100, log=True),
+    ],
+    ids=["normal", "beta"],
+)
+def test_log_integer_uses_the_vectors_of_its_integers(hp):
+    values = np.arange(hp.lower, hp.upper + 1)
+    vectors = hp.to_vector(values)
+
+    # Samples lie exactly on the vector of the integer they decode to, and every
+    # integer can be sampled
+    samples = hp.sample_vector(100_000, seed=np.random.RandomState(0))
+    sampled_values = hp.to_value(samples)
+    np.testing.assert_allclose(samples, hp.to_vector(sampled_values), atol=1e-12)
+    assert set(sampled_values) == set(values)
+
+    # Neighbors are different integers, none of which is the center
+    for n in (10, hp.size):
+        for value, vector in zip(values, vectors):
+            neighbors = hp.to_value(
+                hp.neighbors_vectorized(vector, n, seed=np.random.RandomState(0)),
+            )
+            assert len(neighbors) == min(n, hp.size - 1)
+            assert len(set(neighbors)) == len(neighbors)
+            assert value not in neighbors
 
 
 def test_categorical():

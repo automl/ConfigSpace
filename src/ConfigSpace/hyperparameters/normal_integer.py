@@ -149,6 +149,8 @@ class NormalIntegerHyperparameter(IntegerHyperparameter):
             steps=int(size),
             lower_vectorized=f64(0.0),
             upper_vectorized=f64(1.0),
+            log_scale=self.log,
+            transformer=scaler,
         )
         super().__init__(
             name=name,
