@@ -1693,6 +1693,24 @@ def test_configuration_pickle_roundtrip_preserves_equality(log: bool) -> None:
     assert restored == config
 
 
+@pytest.mark.parametrize(
+    "hp_type",
+    [NormalIntegerHyperparameter, BetaIntegerHyperparameter],
+)
+def test_computing_the_pdf_preserves_equality(hp_type: type) -> None:
+    cs, other = ConfigurationSpace(seed=42), ConfigurationSpace(seed=42)
+    cs.add(hp_type("n_neurons", 3, 2, lower=1, upper=10))
+    other.add(hp_type("n_neurons", 3, 2, lower=1, upper=10))
+    config, other_config = cs.sample_configuration(), other.sample_configuration()
+    assert config == other_config
+
+    cs["n_neurons"].pdf_values(np.array([config["n_neurons"]]))
+
+    assert cs["n_neurons"] == other["n_neurons"]
+    assert cs == other
+    assert config == other_config
+
+
 def test_repr_roundtrip():
     cs = ConfigurationSpace()
     cs.add(UniformIntegerHyperparameter("uihp", lower=1, upper=10))
