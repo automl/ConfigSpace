@@ -145,6 +145,8 @@ class BetaIntegerHyperparameter(IntegerHyperparameter):
             steps=size,
             lower_vectorized=f64(0.0),
             upper_vectorized=f64(1.0),
+            log_scale=self.log,
+            transformer=scaler,
         )
 
         super().__init__(
