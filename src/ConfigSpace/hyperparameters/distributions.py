@@ -443,6 +443,10 @@ class DiscretizedContinuousScipyDistribution(Distribution, Generic[DType]):
             return NotImplemented
 
         for key in self.__dict__:
+            # These are caches, filled in the first time they are needed
+            if key in ("_max_density", "_pdf_norm"):
+                continue
+
             if key == "rv":
                 if not _compare_rv(self.__dict__[key], value.__dict__[key]):
                     return False
