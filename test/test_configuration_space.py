@@ -1139,6 +1139,43 @@ def test_sample_configuration_with_or_conjunction():
     np.testing.assert_equal(sampled_arrays, expected_arrays)
 
 
+@pytest.mark.parametrize(
+    ("conjunction", "switch"),
+    [(AndConjunction, 1), (OrConjunction, 0)],
+)
+def test_conjunction_with_parents_at_different_depths(
+    conjunction: type[AndConjunction] | type[OrConjunction],
+    switch: int,
+) -> None:
+    cs = ConfigurationSpace(
+        seed=0,
+        space={name: [1, 0] for name in ("root", "middle", "deep", "switch", "child")},
+    )
+    cs.add(
+        EqualsCondition(cs["middle"], cs["root"], 1),
+        EqualsCondition(cs["deep"], cs["middle"], 1),
+        conjunction(
+            EqualsCondition(cs["child"], cs["switch"], 1),
+            EqualsCondition(cs["child"], cs["deep"], 1),
+        ),
+    )
+
+    for sample in cs.sample_configuration(32):
+        sample.check_valid_configuration()
+
+    # With this switch value the child depends on the deepest parent.
+    inactive = {"root": 0, "switch": switch}
+    active = {"root": 1, "switch": switch, "middle": 1, "deep": 1, "child": 1}
+    config = Configuration(cs, values=inactive)
+    neighbors = get_one_exchange_neighbourhood(config, seed=0)
+    assert active in [dict(neighbor) for neighbor in neighbors]
+
+    config["root"] = 1
+    assert dict(config) == active
+    config["root"] = 0
+    assert dict(config) == inactive
+
+
 def test_sample_wrong_argument():
     cs = ConfigurationSpace()
     with pytest.raises(TypeError):

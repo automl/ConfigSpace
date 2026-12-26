@@ -31,7 +31,6 @@ manage at the time that remains efficient.
 
 from __future__ import annotations
 
-from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import chain, product
@@ -588,48 +587,30 @@ class DAG:
             if a is not b:
                 assert a.unique_children.keys().isdisjoint(b.unique_children.keys())
 
-        def shallowest_parent(_x: ConditionNode) -> int:
-            return min(self.nodes[_p].maximum_depth for _p in _x.node_parents())
+        # _minimum_conditions groups children in the DAG's (depth, name) order.
+        # In particular, a conjunction follows its deepest parent, even if
+        # another parent is a root.
+        self.minimum_conditions = minimum_conditions
 
-        self.minimum_conditions = sorted(minimum_conditions, key=shallowest_parent)
+        self.change_hp_lookup = {}
+        for i, cnode in enumerate(minimum_conditions):
+            # Scan descendants in depth order so depends_on can see each
+            # intermediate dependency before checking its children.
+            for other in minimum_conditions[i + 1 :]:
+                if other.depends_on(cnode):
+                    cnode.dependants.append(other)
 
-        condition_trees = {id(c): c for c in self.minimum_conditions}
-        updated = True
-        while updated:
-            updated = False
-            values: list[ConditionNode] = list(condition_trees.values())
-            for a, b in product(values, values):
-                if a is b:
-                    continue
+            for parent in cnode.node_parents():
+                self.change_hp_lookup.setdefault(parent, []).extend(
+                    [cnode, *cnode.dependants],
+                )
 
-                if b.depends_on(a):
-                    a.dependants.append(b)
-                    a.dependants = sorted(a.dependants, key=shallowest_parent)
-                    if id(b) in condition_trees:
-                        condition_trees.pop(id(b))
-                    updated = True
-
-        sorted_condition_trees = sorted(condition_trees.values(), key=shallowest_parent)
-
-        # Now we go through the trees and update the lookup
-        # Note that it's possible to have reconverging paths, i.e.
-        # the same condition node might appear when starting from two
-        # different roots.
-        self.change_hp_lookup: dict[str, list[ConditionNode]] = {}
-        trees: deque[ConditionNode] = deque(sorted_condition_trees)
-        while trees:
-            tree = trees.popleft()
-            for parent in tree.node_parents():
-                if parent not in self.change_hp_lookup:
-                    self.change_hp_lookup[parent] = [tree, *tree.dependants]
-                else:
-                    self.change_hp_lookup[parent].extend([tree, *tree.dependants])
-                    self.change_hp_lookup[parent] = sorted(
-                        self.change_hp_lookup[parent],
-                        key=shallowest_parent,
-                    )
-
-            trees.extend(tree.dependants)
+        # Multiple paths from a parent can reconverge on the same condition.
+        for parent, affected in self.change_hp_lookup.items():
+            self.change_hp_lookup[parent] = sorted(
+                unique_everseen(affected, key=id),
+                key=lambda node: self.index_of[node.condition.child.name],
+            )
 
     @property
     def forbiddens(self) -> list[ForbiddenLike]:
