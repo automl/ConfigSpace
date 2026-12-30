@@ -647,16 +647,12 @@ class ForbiddenGreaterThanEqualsClause(ForbiddenClause):
     def is_forbidden_value(
         self: ForbiddenGreaterThanEqualsClause, values: dict[str, Any],
     ) -> bool:
+        value = values.get(self.hyperparameter.name, _SENTINEL)
+        if value is _SENTINEL:
+            return False
         if isinstance(self.hyperparameter, OrdinalHyperparameter):
-            return (
-                self.hyperparameter.get_order(
-                    values.get(self.hyperparameter.name, self.value),
-                )
-                >= self._value
-            )
-        return (  # type: ignore
-            values.get(self.hyperparameter.name, self.value - 1) >= self.value
-        )
+            return self.hyperparameter.get_order(value) >= self._value
+        return value >= self.value  # type: ignore
 
     @override
     def is_forbidden_vector(
@@ -849,16 +845,12 @@ class ForbiddenLessThanEqualsClause(ForbiddenClause):
     def is_forbidden_value(
         self: ForbiddenLessThanEqualsClause, values: dict[str, Any],
     ) -> bool:
+        value = values.get(self.hyperparameter.name, _SENTINEL)
+        if value is _SENTINEL:
+            return False
         if isinstance(self.hyperparameter, OrdinalHyperparameter):
-            return (
-                self.hyperparameter.get_order(
-                    values.get(self.hyperparameter.name, self.value),
-                )
-                <= self._value
-            )
-        return (  # type: ignore
-            values.get(self.hyperparameter.name, self.value + 1) <= self.value
-        )
+            return self.hyperparameter.get_order(value) <= self._value
+        return value <= self.value  # type: ignore
 
     @override
     def is_forbidden_vector(
