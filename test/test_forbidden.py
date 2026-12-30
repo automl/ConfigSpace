@@ -208,6 +208,26 @@ def test_forbidden_greater_than_clause(
 
 
 @pytest.mark.parametrize(
+    "clause_type",
+    [ForbiddenGreaterThanEqualsClause, ForbiddenLessThanEqualsClause],
+)
+@pytest.mark.parametrize(
+    "hp,threshold",
+    [
+        (OrdinalHyperparameter("level", ["low", "medium", "high"]), "medium"),
+        (UniformFloatHyperparameter("scale", 0.0, 2e20), 1e20),
+    ],
+)
+def test_inclusive_clause_ignores_missing_value(clause_type, hp, threshold):
+    clause = clause_type(hp, threshold)
+    clause.set_vector_idx({hp.name: 0})
+
+    assert not clause.is_forbidden_vector(np.array([np.nan]))
+    assert not clause.is_forbidden_value({})
+    assert clause.is_forbidden_value({hp.name: threshold})
+
+
+@pytest.mark.parametrize(
     "hyperparameter,value,valid_values,invalid_values",
     [
         (

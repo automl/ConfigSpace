@@ -1,5 +1,7 @@
 # Version 1.3
 
+* FIX: `ForbiddenGreaterThanEqualsClause` and `ForbiddenLessThanEqualsClause`
+  now ignore missing hyperparameters in `is_forbidden_value()`.
 * FEAT #411: Allow `Hyperparameter` to be removed from `ConfigurationSpace`.
 * FEAT #446: Add `ConfigurationSpace.replace_hyperparameters()`, which returns a new
   `ConfigurationSpace` in which hyperparameters are replaced by new ones of the same
